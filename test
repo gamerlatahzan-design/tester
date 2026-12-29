@@ -1,5 +1,5 @@
 --[[
-    Nova UI Library v1.0.0
+    Nova UI Library v2.0.0
     Single-file Roblox UI library.
 
     Quick start:
@@ -40,7 +40,7 @@ local Mouse = LocalPlayer:GetMouse()
 
 local Library = {
     Name = "Nova UI",
-    Version = "1.0.0",
+    Version = "2.0.0",
     Flags = {},
     Windows = {},
     CurrentThemeName = "Nova Hybrid",
@@ -48,6 +48,7 @@ local Library = {
     AccentOverride = nil,
     Debug = false,
     Settings = {
+        Material = "Solid",
         Opacity = 100,
         Scale = 100,
         Animations = true,
@@ -107,9 +108,33 @@ local function New(className, parent, props)
     return object
 end
 
+local ActiveTweens = setmetatable({}, { __mode = "k" })
 local function Tween(object, duration, props, style, direction)
     if not object then
         return nil
+    end
+    if style == Enum.EasingStyle.Back then
+        style = Enum.EasingStyle.Quint
+    end
+    local running = ActiveTweens[object]
+    if running then
+        for index = #running, 1, -1 do
+            local entry = running[index]
+            local overlaps = false
+            for prop in pairs(props) do
+                if entry.Props[prop] ~= nil then
+                    overlaps = true
+                    break
+                end
+            end
+            if overlaps then
+                pcall(function() entry.Tween:Cancel() end)
+                table.remove(running, index)
+            end
+        end
+    else
+        running = {}
+        ActiveTweens[object] = running
     end
     local info = TweenInfo.new(
         Library.Settings.Animations and (duration or 0.2) or 0.01,
@@ -117,6 +142,17 @@ local function Tween(object, duration, props, style, direction)
         direction or Enum.EasingDirection.Out
     )
     local tween = TweenService:Create(object, info, props)
+    local entry = { Tween = tween, Props = props }
+    table.insert(running, entry)
+    if tween.Completed then
+        tween.Completed:Connect(function()
+            for index = #running, 1, -1 do
+                if running[index] == entry then
+                    table.remove(running, index)
+                end
+            end
+        end)
+    end
     tween:Play()
     return tween
 end
@@ -181,6 +217,10 @@ end
 
 local function AddGlass(object, rotation, strength, animated)
     local base = strength or 0.9
+    local material = Library.Settings.Material or "Solid"
+    if material == "Solid" or material == "Matte" then
+        base = 1
+    end
     local gradient = New("UIGradient", object, {
         Rotation = rotation or 115,
         Color = ColorSequence.new({
@@ -198,15 +238,32 @@ local function AddGlass(object, rotation, strength, animated)
     return gradient
 end
 
+local HoverOverlays = setmetatable({}, { __mode = "k" })
+local function GetHoverOverlay(object)
+    local overlay = HoverOverlays[object]
+    if overlay and overlay.Parent then
+        return overlay
+    end
+    overlay = New("Frame", object, {
+        Name = "HoverOverlay", Size = UDim2.new(1, 0, 1, 0),
+        BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+        BackgroundTransparency = 1, BorderSizePixel = 0,
+        Active = false, Selectable = false, ZIndex = 130,
+    })
+    AddCorner(overlay, 12)
+    HoverOverlays[object] = overlay
+    return overlay
+end
+
 local function AddHover(object, scale, amount)
     object.MouseEnter:Connect(function()
         if object:GetAttribute("NovaDisabled") then
             return
         end
-        Tween(scale, 0.22, { Scale = amount or 1.015 }, Enum.EasingStyle.Back)
+        Tween(GetHoverOverlay(object), 0.18, { BackgroundTransparency = 0.93 })
     end)
     object.MouseLeave:Connect(function()
-        Tween(scale, 0.22, { Scale = 1 })
+        Tween(GetHoverOverlay(object), 0.22, { BackgroundTransparency = 1 })
     end)
 end
 
@@ -217,13 +274,13 @@ local function AddPress(object, scale)
         end
         if input.UserInputType == Enum.UserInputType.MouseButton1
             or input.UserInputType == Enum.UserInputType.Touch then
-            Tween(scale, 0.12, { Scale = 0.985 })
+            Tween(GetHoverOverlay(object), 0.1, { BackgroundTransparency = 0.88 })
         end
     end)
     object.InputEnded:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
             or input.UserInputType == Enum.UserInputType.Touch then
-            Tween(scale, 0.18, { Scale = 1 }, Enum.EasingStyle.Back)
+            Tween(GetHoverOverlay(object), 0.2, { BackgroundTransparency = 1 })
         end
     end)
 end
@@ -283,17 +340,17 @@ local function MakeTheme(window, header, sidebar, content, element, hover, strok
     transparency = transparency or {}
     return {
         WindowBg = window,
-        WindowTransparency = transparency.Window or 0.16,
+        WindowTransparency = transparency.Window or 0.10,
         HeaderBg = header,
-        HeaderTransparency = transparency.Header or 0.06,
+        HeaderTransparency = transparency.Header or 0.05,
         SidebarBg = sidebar,
         SidebarTransparency = transparency.Sidebar or 0.05,
         ContentBg = content,
-        ContentTransparency = transparency.Content or 0.14,
+        ContentTransparency = transparency.Content or 0.08,
         ElementBg = element,
-        ElementTransparency = transparency.Element or 0.07,
+        ElementTransparency = transparency.Element or 0.04,
         ElementHoverBg = hover,
-        ElementHoverTransparency = transparency.Hover or 0.03,
+        ElementHoverTransparency = transparency.Hover or 0.02,
         ElementStroke = stroke,
         TextPrimary = text,
         TextSecondary = sub,
@@ -304,11 +361,11 @@ local function MakeTheme(window, header, sidebar, content, element, hover, strok
 end
 
 local Themes = {
-    ["Nova Hybrid"] = MakeTheme(C(11,14,23), C(18,24,39), C(15,20,34), C(21,27,45), C(27,35,56), C(36,46,74), C(58,70,102), C(248,250,255), C(178,188,214), C(126,138,168), C(56,225,255), {Window=0.24,Header=0.04,Sidebar=0.03,Content=0.18,Element=0.08,Hover=0.03}),
+    ["Nova Hybrid"] = MakeTheme(C(11,14,23), C(18,24,39), C(15,20,34), C(21,27,45), C(27,35,56), C(36,46,74), C(58,70,102), C(248,250,255), C(178,188,214), C(126,138,168), C(56,225,255), {Window=0.14,Header=0.06,Sidebar=0.06,Content=0.10,Element=0.05,Hover=0.02}),
     ["Midnight Solid"] = MakeTheme(C(9,10,16), C(16,17,27), C(13,14,23), C(18,19,30), C(25,27,41), C(34,37,56), C(52,56,80), C(255,255,255), C(184,188,210), C(132,137,164), C(167,139,250), {Window=0.02,Header=0,Sidebar=0,Content=0.02,Element=0,Hover=0}),
     ["Frost Glass"] = MakeTheme(C(16,24,38), C(24,36,56), C(20,31,50), C(24,36,58), C(34,50,76), C(46,66,98), C(110,150,190), C(255,255,255), C(196,220,240), C(150,178,205), C(94,234,212), {Window=0.36,Header=0.26,Sidebar=0.30,Content=0.40,Element=0.32,Hover=0.20}),
-    ["RGB"] = MakeTheme(C(12,13,22), C(20,22,36), C(16,18,30), C(22,24,40), C(30,33,52), C(40,44,68), C(70,76,110), C(255,255,255), C(190,196,220), C(135,142,170), C(255,255,255), {Window=0.22,Header=0.10,Sidebar=0.06,Content=0.18,Element=0.12,Hover=0.05}, true),
-    ["Cute Pastel"] = MakeTheme(C(255,240,246), C(255,248,251), C(255,244,248), C(255,250,252), C(255,255,255), C(255,231,240), C(244,194,214), C(92,62,82), C(150,105,132), C(190,145,168), C(244,114,182), {Window=0.20,Header=0.08,Sidebar=0.05,Content=0.16,Element=0.10,Hover=0.04}),
+    ["RGB"] = MakeTheme(C(12,13,22), C(20,22,36), C(16,18,30), C(22,24,40), C(30,33,52), C(40,44,68), C(70,76,110), C(255,255,255), C(190,196,220), C(135,142,170), C(255,255,255), {Window=0.14,Header=0.08,Sidebar=0.08,Content=0.10,Element=0.06,Hover=0.03}, true),
+    ["Cute Pastel"] = MakeTheme(C(255,240,246), C(255,248,251), C(255,244,248), C(255,250,252), C(255,255,255), C(255,231,240), C(244,194,214), C(92,62,82), C(150,105,132), C(190,145,168), C(244,114,182), {Window=0.12,Header=0.06,Sidebar=0.05,Content=0.09,Element=0.05,Hover=0.02}),
     ["Ocean"] = MakeTheme(C(6,24,38), C(9,38,58), C(8,32,50), C(11,44,66), C(15,56,82), C(20,72,104), C(38,110,150), C(240,250,255), C(170,215,240), C(115,165,200), C(34,211,238), {}),
     ["Sunset"] = MakeTheme(C(32,16,28), C(48,22,38), C(42,19,34), C(56,26,42), C(70,34,52), C(88,44,64), C(130,70,92), C(255,246,240), C(240,200,190), C(195,145,150), C(251,146,60), {}),
     ["Forest"] = MakeTheme(C(10,24,18), C(15,36,26), C(13,31,23), C(18,42,30), C(23,54,38), C(30,70,48), C(52,105,72), C(242,255,246), C(180,225,195), C(125,175,145), C(74,222,128), {}),
@@ -349,6 +406,29 @@ local function EffectiveTheme()
         elseif AccentPresets[Library.AccentName] then
             theme.Accent = AccentPresets[Library.AccentName]
         end
+    end
+    local material = Library.Settings.Material or "Solid"
+    if material == "Solid" then
+        theme.WindowTransparency = 0
+        theme.HeaderTransparency = 0
+        theme.SidebarTransparency = 0
+        theme.ContentTransparency = 0
+        theme.ElementTransparency = 0
+        theme.ElementHoverTransparency = 0
+    elseif material == "Matte" then
+        theme.WindowTransparency = 0.04
+        theme.HeaderTransparency = 0.02
+        theme.SidebarTransparency = 0.02
+        theme.ContentTransparency = 0.03
+        theme.ElementTransparency = 0
+        theme.ElementHoverTransparency = 0
+    elseif material == "Ghost" then
+        theme.WindowTransparency = clamp(theme.WindowTransparency + 0.24, 0, 0.62)
+        theme.HeaderTransparency = clamp(theme.HeaderTransparency + 0.18, 0, 0.55)
+        theme.SidebarTransparency = clamp(theme.SidebarTransparency + 0.18, 0, 0.55)
+        theme.ContentTransparency = clamp(theme.ContentTransparency + 0.22, 0, 0.60)
+        theme.ElementTransparency = clamp(theme.ElementTransparency + 0.16, 0, 0.50)
+        theme.ElementHoverTransparency = clamp(theme.ElementHoverTransparency + 0.12, 0, 0.45)
     end
     local extra = (100 - clamp(Library.Settings.Opacity, 45, 100)) / 100 * 0.55
     if extra > 0 then
@@ -480,7 +560,13 @@ local function ApplyCornerSettings()
 end
 
 local function ApplyGlassSettings()
+    local material = Library.Settings.Material or "Solid"
     local factor = Library.Settings.GlassStrength / 100
+    if material == "Solid" or material == "Matte" then
+        factor = 0
+    elseif material == "Ghost" then
+        factor = math.min(1.25, factor + 0.2)
+    end
     for index = #Library._glass, 1, -1 do
         local entry = Library._glass[index]
         if entry.Object and entry.Object.Parent then
@@ -493,6 +579,30 @@ local function ApplyGlassSettings()
         else
             table.remove(Library._glass, index)
         end
+    end
+end
+
+local MaterialNames = { "Solid", "Matte", "Glass", "Ghost" }
+function Library:GetMaterials()
+    local out = {}
+    for _, name in ipairs(MaterialNames) do
+        table.insert(out, name)
+    end
+    return out
+end
+
+function Library:SetMaterial(name, silent)
+    local valid = false
+    for _, material in ipairs(MaterialNames) do
+        if material == name then
+            valid = true
+        end
+    end
+    Library.Settings.Material = valid and name or "Solid"
+    ApplyGlassSettings()
+    Library:SetTheme(Library.CurrentThemeName, true)
+    if not silent then
+        Library:SaveSettings()
     end
 end
 
@@ -978,7 +1088,7 @@ function Library:Notify(options, content, duration)
     end
     local scale = AddScale(frame)
     scale.Scale = 0.92
-    Tween(scale, 0.35, { Scale = 1 }, Enum.EasingStyle.Back)
+    Tween(scale, 0.35, { Scale = 1 }, Enum.EasingStyle.Quint)
     local life = tonumber(options.Duration) or 3.5
     if life > 0 then
         Tween(progress, life, { Size = UDim2.new(0, 0, 0, 3) }, Enum.EasingStyle.Linear)
@@ -1048,7 +1158,7 @@ local function CreateModal(titleText, bodyText, width, height)
     RegisterThemeable(body, { TextColor3 = "TextSecondary" })
     local scale = AddScale(card)
     scale.Scale = 0.92
-    Tween(scale, 0.35, { Scale = 1 }, Enum.EasingStyle.Back)
+    Tween(scale, 0.35, { Scale = 1 }, Enum.EasingStyle.Quint)
     EnableDrag(card, card)
     local modal = { Overlay = overlay, Card = card, Title = title, Body = body }
     function modal:Close()
@@ -1453,7 +1563,7 @@ local function ShowTooltip(text)
         TooltipLabel = New("TextLabel", GetMainGui(), {
             Name = "NovaTooltip",
             Size = UDim2.new(0, 220, 0, 34),
-            BackgroundTransparency = 0.08,
+            BackgroundTransparency = 0,
             BorderSizePixel = 0,
             TextSize = 10,
             TextWrapped = true,
@@ -1696,6 +1806,7 @@ function Library:CreateWindow(options)
     Library:LoadSettings()
     if options.Theme and Themes[options.Theme] then Library.CurrentThemeName = options.Theme end
     if options.Accent then Library.AccentName = options.Accent end
+    if options.Material then Library.Settings.Material = options.Material end
 
     local gui = GetMainGui()
     local theme = EffectiveTheme()
@@ -1727,7 +1838,7 @@ function Library:CreateWindow(options)
         BackgroundTransparency = theme.WindowTransparency,
         BorderSizePixel = 0, ClipsDescendants = true, Visible = false, ZIndex = 100,
     })
-    AddCorner(mainFrame, 22)
+    AddCorner(mainFrame, 18)
     AddGlass(mainFrame, 122, 0.92, true)
     RegisterThemeable(mainFrame, { BackgroundColor3 = "WindowBg", BackgroundTransparency = "WindowTransparency" })
     local mainStroke = AddStroke(mainFrame, 1.2, 0.28)
@@ -1746,7 +1857,7 @@ function Library:CreateWindow(options)
         ImageTransparency = Library.Settings.BackgroundTransparency / 100,
         ScaleType = Enum.ScaleType.Crop, ZIndex = 101,
     })
-    AddCorner(backgroundImage, 22)
+    AddCorner(backgroundImage, 18)
     function Window.RefreshBackground()
         local image = Library.Settings.BackgroundImage or ""
         if image ~= "" and not image:find("^rbx") then
@@ -1765,7 +1876,7 @@ function Library:CreateWindow(options)
         BackgroundTransparency = theme.HeaderTransparency,
         BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 102,
     })
-    AddCorner(header, 16)
+    AddCorner(header, 14)
     AddGlass(header, 112, 0.92)
     RegisterThemeable(header, { BackgroundColor3 = "HeaderBg", BackgroundTransparency = "HeaderTransparency" })
     local headerStroke = AddStroke(header, 1, 0.42)
@@ -1832,13 +1943,13 @@ function Library:CreateWindow(options)
 
     local sidebar = New("Frame", mainFrame, {
         Name = "Sidebar",
-        Size = layout == "Top" and UDim2.new(1, -20, 0, 46) or UDim2.new(0, 176, 1, -88),
+        Size = layout == "Top" and UDim2.new(1, -20, 0, 46) or UDim2.new(0, 184, 1, -88),
         Position = UDim2.new(0, 10, 0, 78),
         BackgroundColor3 = theme.SidebarBg,
         BackgroundTransparency = theme.SidebarTransparency,
         BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 102,
     })
-    AddCorner(sidebar, 16)
+    AddCorner(sidebar, 14)
     AddGlass(sidebar, 125, 0.94)
     RegisterThemeable(sidebar, { BackgroundColor3 = "SidebarBg", BackgroundTransparency = "SidebarTransparency" })
     local sidebarStroke = AddStroke(sidebar, 1, 0.45)
@@ -1892,13 +2003,13 @@ function Library:CreateWindow(options)
 
     local contentArea = New("Frame", mainFrame, {
         Name = "Content",
-        Size = layout == "Top" and UDim2.new(1, -20, 1, -142) or UDim2.new(1, -206, 1, -88),
-        Position = layout == "Top" and UDim2.new(0, 10, 0, 132) or UDim2.new(0, 196, 0, 78),
+        Size = layout == "Top" and UDim2.new(1, -20, 1, -142) or UDim2.new(1, -214, 1, -88),
+        Position = layout == "Top" and UDim2.new(0, 10, 0, 132) or UDim2.new(0, 204, 0, 78),
         BackgroundColor3 = theme.ContentBg,
         BackgroundTransparency = theme.ContentTransparency,
         BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 102,
     })
-    AddCorner(contentArea, 16)
+    AddCorner(contentArea, 14)
     AddGlass(contentArea, 130, 0.95)
     RegisterThemeable(contentArea, { BackgroundColor3 = "ContentBg", BackgroundTransparency = "ContentTransparency" })
     local contentStroke = AddStroke(contentArea, 1, 0.45)
@@ -1928,7 +2039,7 @@ function Library:CreateWindow(options)
         if Window.ActiveOnly then
             Tween(activeChip, 0.2, {
                 BackgroundColor3 = current.IsRGB and activeChip.BackgroundColor3 or current.Accent,
-                BackgroundTransparency = 0.08, TextColor3 = C(255, 255, 255),
+                BackgroundTransparency = 0, TextColor3 = C(255, 255, 255),
             })
             if current.IsRGB then RegisterRGB(activeChip, "BackgroundColor3") end
         else
@@ -1960,17 +2071,50 @@ function Library:CreateWindow(options)
     function Window:ApplyElementFilter()
         local tabData = Window.CurrentTab
         if not tabData or not tabData.Tab then return end
+        local tab = tabData.Tab
         local query = Window.SearchQuery or ""
+        local filtering = query ~= "" or Window.ActiveOnly
         local visible, total = 0, 0
-        for _, item in ipairs(tabData.Tab._elements) do
-            if not item.Destroyed then
+        for _, section in ipairs(tab._sections or {}) do
+            section._visibleChildren = 0
+            section._nameMatches = query ~= "" and string.lower(section.Name):find(query, 1, true) ~= nil
+        end
+        for _, item in ipairs(tab._elements) do
+            if not item.Destroyed and not item.IsSectionHeader then
                 total = total + 1
                 local matches = query == "" or item.SearchText:find(query, 1, true) ~= nil
+                    or (item.Section and item.Section._nameMatches)
                 local activeOk = not Window.ActiveOnly or item.Instance:GetAttribute("NovaActive") == true
-                local sectionOk = not item.Section or not item.Section.Collapsed or item.IsSectionHeader
-                local show = matches and activeOk and sectionOk and item.UserVisible ~= false
+                local show = matches and activeOk and item.UserVisible ~= false
+                item._filterShow = show
                 item.Instance.Visible = show
-                if show then visible = visible + 1 end
+                if show then
+                    visible = visible + 1
+                    if item.Section then
+                        item.Section._visibleChildren = item.Section._visibleChildren + 1
+                    end
+                end
+            end
+        end
+        for _, section in ipairs(tab._sections or {}) do
+            if section.Card then
+                section.Card.Visible = not filtering or section._visibleChildren > 0
+                if section.CountLabel then
+                    section.CountLabel.Text = tostring(section._visibleChildren)
+                end
+                if section.Body and not section._animating then
+                    if filtering then
+                        section.Body.Visible = section._visibleChildren > 0
+                        section.Body.AutomaticSize = Enum.AutomaticSize.Y
+                    elseif section.Collapsed then
+                        section.Body.Visible = false
+                        section.Body.AutomaticSize = Enum.AutomaticSize.None
+                        section.Body.Size = UDim2.new(1, 0, 0, 0)
+                    else
+                        section.Body.Visible = true
+                        section.Body.AutomaticSize = Enum.AutomaticSize.Y
+                    end
+                end
             end
         end
         contentTitle.Text = tabData.Name
@@ -1993,7 +2137,7 @@ function Library:CreateWindow(options)
         Library.Settings.Compact = state == true
         local effective = EffectiveCompact()
         if layout ~= "Top" then
-            local sidebarWidth = effective and 148 or 176
+            local sidebarWidth = effective and 152 or 184
             Tween(sidebar, 0.3, { Size = UDim2.new(0, sidebarWidth, 1, -88) })
             Tween(contentArea, 0.3, {
                 Size = UDim2.new(1, -(sidebarWidth + 30), 1, -88),
@@ -2004,10 +2148,10 @@ function Library:CreateWindow(options)
             if layout == "Top" then
                 tabData.Button.Size = UDim2.new(0, effective and 104 or 122, 1, 0)
             else
-                tabData.Button.Size = UDim2.new(1, 0, 0, effective and 30 or 34)
+                tabData.Button.Size = UDim2.new(1, 0, 0, effective and 32 or 36)
             end
             if tabData.Tab and tabData.Tab._layout then
-                tabData.Tab._layout.Padding = UDim.new(0, effective and 5 or 7)
+                tabData.Tab._layout.Padding = UDim.new(0, effective and 8 or 10)
             end
             if tabData.Tab then
                 for _, item in ipairs(tabData.Tab._elements) do
@@ -2015,7 +2159,7 @@ function Library:CreateWindow(options)
                         or item.Kind == "Dropdown" or item.Kind == "Keybind" or item.Kind == "ColorPicker" then
                         if not item.Open then
                             local normal = item.Instance:GetAttribute("NovaNormalHeight") or 42
-                            item.Instance.Size = UDim2.new(1, -6, 0, normal - (effective and 4 or 0))
+                            item.Instance.Size = UDim2.new(1, item.Instance:GetAttribute("NovaWidthOffset") or -6, 0, normal - (effective and 4 or 0))
                         end
                     end
                 end
@@ -2109,22 +2253,41 @@ function Library:CreateWindow(options)
         end
     end)
 
+    Window._openToken = 0
     function Window:Open()
+        Window._openToken = Window._openToken + 1
+        local token = Window._openToken
         floating.Visible = false
+        local home = mainFrame.Position
+        mainFrame.Size = UDim2.new(0, Window.Width, 0, Window.Minimized and 78 or Window.Height)
+        mainFrame.Position = UDim2.new(home.X.Scale, home.X.Offset, home.Y.Scale, home.Y.Offset + 16)
         mainFrame.Visible = true
-        mainFrame.Size = UDim2.new(0, Window.Width, 0, 0)
-        mainScale.Scale = 0.94 * (Library.Settings.Scale / 100)
-        Tween(mainFrame, 0.42, { Size = UDim2.new(0, Window.Width, 0, Window.Minimized and 78 or Window.Height) }, Enum.EasingStyle.Back)
-        Tween(mainScale, 0.42, { Scale = Library.Settings.Scale / 100 }, Enum.EasingStyle.Back)
+        mainScale.Scale = 0.97 * (Library.Settings.Scale / 100)
+        Tween(mainFrame, 0.34, { Position = home })
+        Tween(mainScale, 0.34, { Scale = Library.Settings.Scale / 100 })
+        task.delay(0.35, function()
+            if Window._openToken == token then
+                mainFrame.Position = home
+            end
+        end)
     end
     function Window:Close()
-        Tween(mainFrame, 0.28, { Size = UDim2.new(0, Window.Width, 0, 0) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-        Tween(mainScale, 0.28, { Scale = 0.95 * (Library.Settings.Scale / 100) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-        task.delay(0.3, function()
+        Window._openToken = Window._openToken + 1
+        local token = Window._openToken
+        local home = mainFrame.Position
+        Tween(mainFrame, 0.24, {
+            Position = UDim2.new(home.X.Scale, home.X.Offset, home.Y.Scale, home.Y.Offset + 12),
+        }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+        Tween(mainScale, 0.24, { Scale = 0.97 * (Library.Settings.Scale / 100) },
+            Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+        task.delay(0.25, function()
+            if Window._openToken ~= token then return end
             mainFrame.Visible = false
+            mainFrame.Position = home
+            mainScale.Scale = Library.Settings.Scale / 100
             floating.Visible = true
-            floating.Size = UDim2.new(0, 0, 0, 0)
-            Tween(floating, 0.42, { Size = UDim2.new(0, 56, 0, 56) }, Enum.EasingStyle.Back)
+            floatingScale.Scale = 0.8
+            Tween(floatingScale, 0.3, { Scale = 1 })
         end)
     end
     function Window:Toggle()
@@ -2136,7 +2299,7 @@ function Library:CreateWindow(options)
     minimizeBtn.MouseButton1Click:Connect(function()
         Window.Minimized = not Window.Minimized
         Tween(minimizeBtn, 0.3, { Rotation = Window.Minimized and 180 or 0 })
-        Tween(mainFrame, 0.36, { Size = UDim2.new(0, Window.Width, 0, Window.Minimized and 78 or Window.Height) }, Enum.EasingStyle.Back)
+        Tween(mainFrame, 0.34, { Size = UDim2.new(0, Window.Width, 0, Window.Minimized and 78 or Window.Height) })
     end)
     closeBtn.MouseButton1Click:Connect(function() Window:Close() end)
     floating.MouseButton1Click:Connect(function()
@@ -2161,7 +2324,7 @@ function Library:CreateWindow(options)
             if selected then
                 Tween(tabData.Button, 0.25, {
                     BackgroundColor3 = current.IsRGB and tabData.Button.BackgroundColor3 or current.Accent,
-                    BackgroundTransparency = 0.08,
+                    BackgroundTransparency = 0,
                 })
                 if current.IsRGB then RegisterRGB(tabData.Button, "BackgroundColor3") end
                 Tween(tabData.Label, 0.25, { TextColor3 = C(255, 255, 255) })
@@ -2185,22 +2348,30 @@ function Library:CreateWindow(options)
     function Window:SelectTab(tabData)
         if Window.CurrentTab == tabData then return end
         local oldTab = Window.CurrentTab
+        local direction = 1
         if oldTab then
-            Tween(oldTab.Frame, 0.16, {
-                Size = UDim2.new(1, -16, 0.96, -62),
-                Position = UDim2.new(0, 14, 0, 58),
+            local oldIndex, newIndex = 0, 0
+            for index, data in ipairs(Window.Tabs) do
+                if data == oldTab then oldIndex = index end
+                if data == tabData then newIndex = index end
+            end
+            direction = newIndex >= oldIndex and 1 or -1
+            oldTab.Frame.ZIndex = 103
+            Tween(oldTab.Frame, 0.28, {
+                Position = UDim2.new(0, 8 - direction * 14, 0, 54),
             })
-            task.delay(0.16, function()
-                if Window.CurrentTab ~= oldTab then oldTab.Frame.Visible = false end
+            task.delay(0.29, function()
+                if Window.CurrentTab ~= oldTab then
+                    oldTab.Frame.Visible = false
+                    oldTab.Frame.Position = UDim2.new(0, 8, 0, 54)
+                end
             end)
         end
-        tabData.Frame.Size = UDim2.new(1, -16, 0.96, -62)
-        tabData.Frame.Position = UDim2.new(0, 2, 0, 58)
+        tabData.Frame.Size = UDim2.new(1, -16, 1, -62)
+        tabData.Frame.Position = UDim2.new(0, 8 + direction * 18, 0, 54)
+        tabData.Frame.ZIndex = 104
         tabData.Frame.Visible = true
-        Tween(tabData.Frame, 0.3, {
-            Size = UDim2.new(1, -16, 1, -62),
-            Position = UDim2.new(0, 8, 0, 54),
-        }, Enum.EasingStyle.Back)
+        Tween(tabData.Frame, 0.3, { Position = UDim2.new(0, 8, 0, 54) })
         Window.CurrentTab = tabData
         Window:UpdateAllTabsVisual()
         Window:ApplyElementFilter()
@@ -2214,7 +2385,7 @@ function Library:CreateWindow(options)
         Window._tabOrder = Window._tabOrder + 1
         local Tab = {
             Name = tostring(name or "Tab"), Window = Window,
-            _elements = {}, _order = 0, _pendingSection = nil,
+            _elements = {}, _sections = {}, _order = 0, _pendingSection = nil,
         }
         local tabContent = New("ScrollingFrame", contentArea, {
             Name = Tab.Name, Size = UDim2.new(1, -16, 1, -62),
@@ -2225,7 +2396,7 @@ function Library:CreateWindow(options)
         })
         RegisterThemeable(tabContent, { ScrollBarImageColor3 = "ElementStroke" })
         local contentLayout = New("UIListLayout", tabContent, {
-            Padding = UDim.new(0, EffectiveCompact() and 5 or 7),
+            Padding = UDim.new(0, EffectiveCompact() and 8 or 10),
             SortOrder = Enum.SortOrder.LayoutOrder,
         })
         Tab.Frame = tabContent
@@ -2236,11 +2407,11 @@ function Library:CreateWindow(options)
 
         local tabButton = New("TextButton", tabContainer, {
             Size = layout == "Top" and UDim2.new(0, EffectiveCompact() and 104 or 122, 1, 0)
-                or UDim2.new(1, 0, 0, EffectiveCompact() and 30 or 34),
+                or UDim2.new(1, 0, 0, EffectiveCompact() and 32 or 36),
             Text = "", AutoButtonColor = false, BorderSizePixel = 0,
             LayoutOrder = Window._tabOrder, ClipsDescendants = true, ZIndex = 104,
         })
-        AddCorner(tabButton, 12)
+        AddCorner(tabButton, 10)
         AddGlass(tabButton, 118, 0.94)
         local tabStroke = AddStroke(tabButton, 1, 0.55)
         RegisterThemeable(tabStroke, { Color = "ElementStroke" })
@@ -2295,37 +2466,41 @@ function Library:CreateWindow(options)
                 or kind == "Dropdown" or kind == "Keybind" or kind == "ColorPicker") then
                 height = height - 4
             end
-            local element = New(className, tabContent, {
-                Size = UDim2.new(1, -6, 0, height), BorderSizePixel = 0,
-                LayoutOrder = Tab:_NextOrder(), ClipsDescendants = true,
+            local section = Tab._pendingSection
+            local parent = section and section.Body or tabContent
+            local widthOffset = section and 0 or -6
+            local order
+            if section then
+                section._order = (section._order or 0) + 1
+                order = section._order
+            else
+                order = Tab:_NextOrder()
+            end
+            local element = New(className, parent, {
+                Size = UDim2.new(1, widthOffset, 0, height), BorderSizePixel = 0,
+                LayoutOrder = order, ClipsDescendants = true,
                 Active = true, ZIndex = 104,
             })
             element:SetAttribute("NovaActive", false)
             element:SetAttribute("NovaNormalHeight", normalHeight)
-            AddCorner(element, 14)
+            element:SetAttribute("NovaWidthOffset", widthOffset)
+            AddCorner(element, 12)
             AddGlass(element, 118, 0.94)
             RegisterThemeable(element, { BackgroundColor3 = "ElementBg", BackgroundTransparency = "ElementTransparency" })
-            local stroke = AddStroke(element, 1, 0.48)
+            local stroke = AddStroke(element, 1, 0.55)
             RegisterThemeable(stroke, { Color = "ElementStroke" })
-            local notch = New("Frame", element, {
-                Name = "AccentNotch", Size = UDim2.new(0, 3, 1, -18),
-                Position = UDim2.new(0, 0, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5),
-                BackgroundTransparency = 0.3, BorderSizePixel = 0, ZIndex = 105,
-            })
-            AddCorner(notch, 99)
-            RegisterRGB(notch, "BackgroundColor3")
-            RegisterThemeable(notch, { BackgroundColor3 = function(current)
-                return current.IsRGB and notch.BackgroundColor3 or current.Accent
-            end })
             local item = {
                 Instance = element,
                 SearchText = string.lower(tostring(searchText or "")),
                 SearchExtra = tostring(searchText or ""),
-                Kind = kind or "Element", Section = Tab._pendingSection,
+                Kind = kind or "Element", Section = section,
                 UserVisible = elementOptions.Visible ~= false,
                 Disabled = false, Destroyed = false, Open = false,
             }
             table.insert(Tab._elements, item)
+            if section then
+                table.insert(section._items, item)
+            end
             local scale = AddScale(element)
             if Window.CurrentTab and Window.CurrentTab.Tab == Tab then
                 Window:ApplyElementFilter()
@@ -2337,21 +2512,19 @@ function Library:CreateWindow(options)
             element.MouseEnter:Connect(function()
                 if element:GetAttribute("NovaDisabled") then return end
                 local current = EffectiveTheme()
-                Tween(element, 0.2, {
+                Tween(element, 0.18, {
                     BackgroundColor3 = current.ElementHoverBg,
                     BackgroundTransparency = current.ElementHoverTransparency,
                 })
-                Tween(stroke, 0.2, { Transparency = 0.22 })
-                Tween(scale, 0.22, { Scale = 1.008 }, Enum.EasingStyle.Back)
+                Tween(stroke, 0.18, { Transparency = 0.3 })
             end)
             element.MouseLeave:Connect(function()
                 local current = EffectiveTheme()
-                Tween(element, 0.2, {
+                Tween(element, 0.22, {
                     BackgroundColor3 = current.ElementBg,
                     BackgroundTransparency = element:GetAttribute("NovaDisabled") and 0.55 or current.ElementTransparency,
                 })
-                Tween(stroke, 0.2, { Transparency = 0.48 })
-                Tween(scale, 0.22, { Scale = 1 })
+                Tween(stroke, 0.22, { Transparency = 0.55 })
                 HideTooltip()
             end)
         end
@@ -2359,39 +2532,147 @@ function Library:CreateWindow(options)
         function Tab:CreateSection(name, sectionOptions)
             if type(name) == "table" then
                 sectionOptions = name
-                name = sectionOptions.Name or "Section"
+                name = sectionOptions.Name or sectionOptions.Title or "Section"
             end
             sectionOptions = sectionOptions or {}
             local section = {
                 Name = tostring(name or "Section"),
                 Collapsed = sectionOptions.Collapsed == true,
-                Tab = Tab,
+                Tab = Tab, _items = {}, _order = 0,
+                _visibleChildren = 0, _animating = false,
             }
-            Tab._pendingSection = section
-            local frame, stroke, scale, item = Tab:_MakeElement("TextButton", 34, section.Name, "Section", sectionOptions)
-            item.IsSectionHeader = true
-            item.Section = section
-            Tab._pendingSection = nil
-            frame.Text = ""
-            frame.AutoButtonColor = false
-            local label = ElementLabel(frame, string.upper(section.Name), UDim2.new(1, -64, 1, 0), UDim2.new(0, 16, 0, 0), "Bold", 10, "TextSecondary")
-            local chevron = ElementLabel(frame, "⌄", UDim2.new(0, 28, 1, 0), UDim2.new(1, -38, 0, 0), "Bold", 16, "TextSecondary")
+            table.insert(Tab._sections, section)
+
+            local card = New("Frame", tabContent, {
+                Name = "Section_" .. section.Name,
+                Size = UDim2.new(1, -6, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+                LayoutOrder = Tab:_NextOrder(), ClipsDescendants = true,
+                BorderSizePixel = 0, ZIndex = 103,
+            })
+            AddCorner(card, 16)
+            AddGlass(card, 124, 0.95)
+            RegisterThemeable(card, { BackgroundColor3 = "HeaderBg", BackgroundTransparency = "HeaderTransparency" })
+            local cardStroke = AddStroke(card, 1, 0.5)
+            RegisterThemeable(cardStroke, { Color = "ElementStroke" })
+            section.Card = card
+            section.Instance = card
+
+            local header = New("TextButton", card, {
+                Name = "SectionHeader", Size = UDim2.new(1, 0, 0, 42),
+                Text = "", AutoButtonColor = false, BorderSizePixel = 0,
+                BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 104,
+            })
+            section.Header = header
+            local accentBar = New("Frame", header, {
+                Size = UDim2.new(0, 3, 0, 18), Position = UDim2.new(0, 14, 0.5, -9),
+                BorderSizePixel = 0, ZIndex = 105,
+            })
+            AddCorner(accentBar, 99)
+            RegisterRGB(accentBar, "BackgroundColor3")
+            RegisterThemeable(accentBar, { BackgroundColor3 = function(current)
+                return current.IsRGB and accentBar.BackgroundColor3 or current.Accent
+            end })
+            local label = ElementLabel(header, section.Name,
+                UDim2.new(1, -120, 0, 20), UDim2.new(0, 26, 0, 6), "Bold", 12, "TextPrimary")
+            label.ZIndex = 105
+            local desc = ElementLabel(header, sectionOptions.Description or sectionOptions.Desc or "",
+                UDim2.new(1, -120, 0, 13), UDim2.new(0, 26, 0, 24), "Medium", 9, "TextSecondary")
+            desc.ZIndex = 105
+            if desc.Text == "" then
+                label.Position = UDim2.new(0, 26, 0.5, -10)
+            end
+            local countPill = New("Frame", header, {
+                Size = UDim2.new(0, 30, 0, 20), Position = UDim2.new(1, -72, 0.5, -10),
+                BorderSizePixel = 0, ZIndex = 105,
+            })
+            AddCorner(countPill, 99)
+            RegisterThemeable(countPill, { BackgroundColor3 = "ElementBg", BackgroundTransparency = "ElementTransparency" })
+            local countLabel = ElementLabel(countPill, "0",
+                UDim2.new(1, 0, 1, 0), UDim2.new(0, 0, 0, 0), "Bold", 9, "TextSecondary")
+            countLabel.TextXAlignment = Enum.TextXAlignment.Center
+            countLabel.ZIndex = 106
+            section.CountLabel = countLabel
+            local chevron = ElementLabel(header, "⌄",
+                UDim2.new(0, 28, 1, 0), UDim2.new(1, -40, 0, 0), "Bold", 16, "TextSecondary")
             chevron.TextXAlignment = Enum.TextXAlignment.Center
+            chevron.ZIndex = 105
             chevron.Rotation = section.Collapsed and -90 or 0
-            item.NameLabel = label
-            Tab:_Hover(frame, stroke, scale)
+            section.Chevron = chevron
+            AddHover(header)
+
+            local body = New("Frame", card, {
+                Name = "SectionBody", Size = UDim2.new(1, 0, 0, 0),
+                Position = UDim2.new(0, 0, 0, 42),
+                AutomaticSize = section.Collapsed and Enum.AutomaticSize.None or Enum.AutomaticSize.Y,
+                BackgroundTransparency = 1, BorderSizePixel = 0,
+                ClipsDescendants = true, Visible = not section.Collapsed, ZIndex = 104,
+            })
+            local bodyLayout = New("UIListLayout", body, {
+                Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder,
+            })
+            New("UIPadding", body, {
+                PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10),
+                PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 10),
+            })
+            section.Body = body
+            section.BodyLayout = bodyLayout
+
+            local item = {
+                Instance = card, IsSectionHeader = true, Section = section,
+                SearchText = string.lower(section.Name), SearchExtra = section.Name,
+                Kind = "Section", UserVisible = true,
+                Disabled = false, Destroyed = false, Open = false,
+                NameLabel = label,
+            }
+            section._headerItem = item
+            table.insert(Tab._elements, item)
+
+            local function AnimateCollapse()
+                section._animating = true
+                Tween(chevron, 0.28, { Rotation = section.Collapsed and -90 or 0 })
+                if section.Collapsed then
+                    local startHeight = body.AbsoluteSize.Y
+                    body.AutomaticSize = Enum.AutomaticSize.None
+                    body.Size = UDim2.new(1, 0, 0, startHeight)
+                    Tween(body, 0.3, { Size = UDim2.new(1, 0, 0, 0) })
+                    task.delay(0.31, function()
+                        section._animating = false
+                        if section.Collapsed then
+                            body.Visible = false
+                        end
+                        Window:ApplyElementFilter()
+                    end)
+                else
+                    body.Visible = true
+                    local target = bodyLayout.AbsoluteContentSize.Y + 12
+                    body.AutomaticSize = Enum.AutomaticSize.None
+                    body.Size = UDim2.new(1, 0, 0, 0)
+                    Tween(body, 0.32, { Size = UDim2.new(1, 0, 0, target) })
+                    task.delay(0.33, function()
+                        section._animating = false
+                        if not section.Collapsed then
+                            body.AutomaticSize = Enum.AutomaticSize.Y
+                        end
+                        Window:ApplyElementFilter()
+                    end)
+                end
+            end
+            section._AnimateCollapse = AnimateCollapse
+
             local controller = MakeController(Tab, item, { Name = section.Name }, function()
                 return not section.Collapsed
             end, function(value)
-                section.Collapsed = value ~= true
-                Tween(chevron, 0.25, { Rotation = section.Collapsed and -90 or 0 })
-                Window:ApplyElementFilter()
+                local newCollapsed = value ~= true
+                if newCollapsed ~= section.Collapsed then
+                    section.Collapsed = newCollapsed
+                    AnimateCollapse()
+                end
             end)
             section.Controller = controller
             function section:SetCollapsed(state)
                 controller:Set(not state, true, true)
             end
-            frame.MouseButton1Click:Connect(function()
+            header.MouseButton1Click:Connect(function()
                 section:SetCollapsed(not section.Collapsed)
             end)
             local methods = {
@@ -2418,7 +2699,9 @@ function Library:CreateWindow(options)
             section.AddTextbox = section.CreateInput
             section.AddKeybind = section.CreateKeybind
             section.AddColorPicker = section.CreateColorPicker
-            if section.Collapsed then Window:ApplyElementFilter() end
+            if Window.CurrentTab and Window.CurrentTab.Tab == Tab then
+                Window:ApplyElementFilter()
+            end
             return section
         end
         Tab.AddSection = Tab.CreateSection
@@ -2504,7 +2787,7 @@ function Library:CreateWindow(options)
         percent.ZIndex = 942
         local cardScale = AddScale(card)
         cardScale.Scale = 0.92
-        Tween(cardScale, 0.4, { Scale = 1 }, Enum.EasingStyle.Back)
+        Tween(cardScale, 0.4, { Scale = 1 }, Enum.EasingStyle.Quint)
         task.spawn(function()
             local steps = { "Loading theme...", "Building components...", "Loading config...", "Ready" }
             for index, step in ipairs(steps) do
@@ -2745,7 +3028,7 @@ local function CreateToggle(Tab, ...)
             RegisterRGB(switch, "BackgroundColor3")
             Tween(switch, animate == false and 0 or 0.25, {
                 BackgroundColor3 = current.IsRGB and switch.BackgroundColor3 or current.Accent,
-                BackgroundTransparency = 0.05,
+                BackgroundTransparency = 0,
             })
         else
             UnregisterRGB(switch, "BackgroundColor3")
@@ -2756,7 +3039,7 @@ local function CreateToggle(Tab, ...)
         end
         Tween(knob, animate == false and 0 or 0.28, {
             Position = value and UDim2.new(1, -23, 0.5, -10) or UDim2.new(0, 3, 0.5, -10),
-        }, Enum.EasingStyle.Back)
+        }, Enum.EasingStyle.Quint)
         if Tab.Window.CurrentTab and Tab.Window.CurrentTab.Tab == Tab then
             Tab.Window:ApplyElementFilter()
         end
@@ -2810,10 +3093,10 @@ local function CreateSlider(Tab, ...)
     local value = NormalizeValue(GetOpt(options, { "Default", "CurrentValue", "Value" }, minValue))
     local frame, stroke, scale, item = Tab:_MakeElement("Frame", 58, options.Name, "Slider", options)
     Tab:_Hover(frame, stroke, scale)
-    local label = ElementLabel(frame, options.Name, UDim2.new(1, -92, 0, 22), UDim2.new(0, 16, 0, 7), "Bold", 11, "TextPrimary")
+    local label = ElementLabel(frame, options.Name, UDim2.new(1, -102, 0, 22), UDim2.new(0, 16, 0, 7), "Bold", 11, "TextPrimary")
     item.NameLabel = label
     local valuePill = New("Frame", frame, {
-        Size = UDim2.new(0, 62, 0, 22), Position = UDim2.new(1, -76, 0, 7),
+        Size = UDim2.new(0, 62, 0, 22), Position = UDim2.new(1, -78, 0, 7),
         BorderSizePixel = 0, ZIndex = 106,
     })
     AddCorner(valuePill, 10)
@@ -3290,14 +3573,14 @@ local function CreateDropdownInternal(Tab, options, multi)
         local panelHeight = clamp(listTop + math.min(#optionList, 6) * 34 + 8, 74, 250)
         if item.Open then
             panel.Visible = true
-            Tween(frame, 0.3, { Size = UDim2.new(1, -6, 0, 52 + panelHeight) }, Enum.EasingStyle.Back)
-            Tween(panel, 0.3, { Size = UDim2.new(1, -20, 0, panelHeight) }, Enum.EasingStyle.Back)
+            Tween(frame, 0.3, { Size = UDim2.new(1, frame:GetAttribute("NovaWidthOffset") or -6, 0, 52 + panelHeight) })
+            Tween(panel, 0.3, { Size = UDim2.new(1, -20, 0, panelHeight) })
             Tween(chevron, 0.25, { Rotation = 180 })
         else
-            Tween(frame, 0.25, { Size = UDim2.new(1, -6, 0, Tab.Window._effectiveCompact() and 38 or 42) })
-            Tween(panel, 0.25, { Size = UDim2.new(1, -20, 0, 0) })
-            Tween(chevron, 0.25, { Rotation = 0 })
-            task.delay(0.26, function()
+            Tween(frame, 0.26, { Size = UDim2.new(1, frame:GetAttribute("NovaWidthOffset") or -6, 0, Tab.Window._effectiveCompact() and 38 or 42) })
+            Tween(panel, 0.26, { Size = UDim2.new(1, -20, 0, 0) })
+            Tween(chevron, 0.26, { Rotation = 0 })
+            task.delay(0.27, function()
                 if not item.Open then panel.Visible = false end
             end)
         end
@@ -3669,7 +3952,7 @@ local function CreateKeybind(Tab, ...)
             RegisterRGB(pill, "BackgroundColor3")
             Tween(pill, 0.2, {
                 BackgroundColor3 = theme.IsRGB and pill.BackgroundColor3 or theme.Accent,
-                BackgroundTransparency = 0.08,
+                BackgroundTransparency = 0,
             })
             Tween(pillLabel, 0.2, { TextColor3 = C(255, 255, 255) })
         else
@@ -3920,12 +4203,12 @@ local function CreateColorPicker(Tab, ...)
         item.Open = state == true
         if item.Open then
             panel.Visible = true
-            Tween(frame, 0.3, { Size = UDim2.new(1, -6, 0, 232) }, Enum.EasingStyle.Back)
-            Tween(panel, 0.3, { Size = UDim2.new(1, -20, 0, 180) }, Enum.EasingStyle.Back)
+            Tween(frame, 0.3, { Size = UDim2.new(1, frame:GetAttribute("NovaWidthOffset") or -6, 0, 232) })
+            Tween(panel, 0.3, { Size = UDim2.new(1, -20, 0, 180) })
             Tween(chevron, 0.25, { Rotation = 180 })
         else
-            Tween(frame, 0.25, { Size = UDim2.new(1, -6, 0, Tab.Window._effectiveCompact() and 38 or 42) })
-            Tween(panel, 0.25, { Size = UDim2.new(1, -20, 0, 0) })
+            Tween(frame, 0.26, { Size = UDim2.new(1, frame:GetAttribute("NovaWidthOffset") or -6, 0, Tab.Window._effectiveCompact() and 38 or 42) })
+            Tween(panel, 0.26, { Size = UDim2.new(1, -20, 0, 0) })
             Tween(chevron, 0.25, { Rotation = 0 })
             task.delay(0.26, function()
                 if not item.Open then panel.Visible = false end
@@ -4066,6 +4349,12 @@ local function CreateSettingsTab(Window, options)
         Name = "Theme", Options = Library:GetThemes(),
         Default = Library.CurrentThemeName, Flag = "__theme",
         Callback = function(value) Library:SetTheme(value) end,
+    })
+    appearance:CreateDropdown({
+        Name = "Material", Options = Library:GetMaterials(),
+        Default = Library.Settings.Material, Flag = "__material",
+        Description = "Solid / Matte / Glass / Ghost",
+        Callback = function(value) Library:SetMaterial(value) end,
     })
     appearance:CreateDropdown({
         Name = "Accent Color", Options = AccentNames,
@@ -4328,7 +4617,7 @@ local function CreateSettingsTab(Window, options)
                     if not confirmed then return end
                     Library.Settings = {
                         Opacity = 100, Scale = 100, Animations = true, Compact = false,
-                        CornerScale = 100, GlassStrength = 90, Font = "Montserrat",
+                        Material = "Solid", CornerScale = 100, GlassStrength = 90, Font = "Montserrat",
                         NotificationPosition = "BottomRight", Watermark = false,
                         KeybindList = false, BackgroundImage = "", BackgroundTransparency = 82,
                     }
