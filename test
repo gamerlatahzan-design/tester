@@ -1,0 +1,5239 @@
+-- ========================================================================
+-- [[ LOUIS HUB V1 - TIME BOMB DUELS ]]
+-- [[ SATU SCRIPT: UI BARU + LOGIC ]]
+-- ========================================================================
+-- UI lama sudah dihapus. Isi file ini cuma dua bagian:
+--   1. UI BARU : window, tab, toggle, slider, dropdown, textbox,
+--                button, paragraph, notify, external button
+--   2. LOGIC   : semua fitur, external button dan menu dibuat
+--                langsung di bagian ini
+-- Nggak ada load UI dari GitHub, nggak ada file terpisah.
+
+-- ========================================================
+-- [[ 1. UI BARU ]]
+-- Pengganti UI library lama. Langsung ada di script ini,
+-- nggak di-load dari GitHub dan nggak pakai file lain.
+-- Callback elemen nggak ditembak saat UI dibuat, external
+-- button mulai hidden sampai logic di bawah menyalakannya.
+-- Blok do ini cuma buat scope, biar local UI nggak nabrak
+-- local logic. Yang keluar dari blok ini cuma Library.
+-- ========================================================
+local Library
+do
+    local Players = game:GetService("Players")
+    local TweenService = game:GetService("TweenService")
+    local UserInputService = game:GetService("UserInputService")
+
+    local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
+
+    Library = {
+        Version = "1.0.0",
+        Flags = {},
+        Theme = {
+            Background = Color3.fromRGB(13, 14, 22),
+            Panel = Color3.fromRGB(20, 22, 32),
+            Card = Color3.fromRGB(27, 29, 42),
+            CardHover = Color3.fromRGB(35, 38, 56),
+            Text = Color3.fromRGB(245, 247, 255),
+            Muted = Color3.fromRGB(158, 163, 184),
+            Accent = Color3.fromRGB(139, 92, 246),
+            Accent2 = Color3.fromRGB(34, 211, 238),
+            Track = Color3.fromRGB(52, 55, 74),
+        },
+        _connections = {},
+        _notifications = {},
+        _externalButtons = {},
+        _window = nil,
+    }
+
+    local Theme = Library.Theme
+
+    -- Re-execution safety: remove the previous copy of this UI, including
+    -- its input connections, before creating a new one.
+    do
+        local env = (getgenv and getgenv()) or _G
+        local old = env.__LouisUI
+        if old and old ~= Library and type(old.Destroy) == "function" then
+            pcall(function()
+                old:Destroy()
+            end)
+        end
+        env.__LouisUI = Library
+    end
+
+    local gui = nil
+    local notifyContainer = nil
+    local externalContainer = nil
+    local activeDrag = nil
+
+    local function connect(signal, callback)
+        local connection = signal:Connect(callback)
+        table.insert(Library._connections, connection)
+        return connection
+    end
+
+    local function clamp(value, minimum, maximum)
+        if value < minimum then
+            return minimum
+        end
+        if value > maximum then
+            return maximum
+        end
+        return value
+    end
+
+    local function trim(text)
+        return tostring(text or ""):match("^%s*(.-)%s*$") or ""
+    end
+
+    local function tween(object, duration, properties)
+        local ok, created = pcall(function()
+            return TweenService:Create(object, TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), properties)
+        end)
+        if ok and created then
+            created:Play()
+        else
+            for key, value in pairs(properties) do
+                object[key] = value
+            end
+        end
+    end
+
+    local function protectCallback(name, callback, ...)
+        if type(callback) ~= "function" then
+            return true, nil
+        end
+        local ok, err = pcall(callback, ...)
+        if not ok then
+            warn("[LouisUI] " .. tostring(name) .. " callback error: " .. tostring(err))
+        end
+        return ok, err
+    end
+
+    local function newInstance(className, properties, parent)
+        local object = Instance.new(className)
+        for key, value in pairs(properties or {}) do
+            object[key] = value
+        end
+        if parent then
+            object.Parent = parent
+        end
+        return object
+    end
+
+    local function addCorner(parent, radius)
+        return newInstance("UICorner", {
+            CornerRadius = UDim.new(0, radius),
+        }, parent)
+    end
+
+    local function addStroke(parent, color, transparency, thickness)
+        return newInstance("UIStroke", {
+            Color = color or Color3.fromRGB(255, 255, 255),
+            Transparency = transparency == nil and 0.9 or transparency,
+            Thickness = thickness or 1,
+            ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+        }, parent)
+    end
+
+    local function addGradient(parent, color1, color2, rotation)
+        return newInstance("UIGradient", {
+            Color = ColorSequence.new({
+                ColorSequenceKeypoint.new(0, color1),
+                ColorSequenceKeypoint.new(1, color2),
+            }),
+            Rotation = rotation or 0,
+        }, parent)
+    end
+
+    local function addPadding(parent, left, right, top, bottom)
+        return newInstance("UIPadding", {
+            PaddingLeft = UDim.new(0, left or 0),
+            PaddingRight = UDim.new(0, right or 0),
+            PaddingTop = UDim.new(0, top or 0),
+            PaddingBottom = UDim.new(0, bottom or 0),
+        }, parent)
+    end
+
+    local function addListLayout(parent, padding)
+        return newInstance("UIListLayout", {
+            Padding = UDim.new(0, padding or 8),
+            SortOrder = Enum.SortOrder.LayoutOrder,
+            FillDirection = Enum.FillDirection.Vertical,
+        }, parent)
+    end
+
+    local function makeLabel(parent, text, textSize, font, color, alignment)
+        return newInstance("TextLabel", {
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            Text = tostring(text or ""),
+            TextSize = textSize or 13,
+            Font = font or Enum.Font.Gotham,
+            TextColor3 = color or Theme.Text,
+            TextXAlignment = alignment or Enum.TextXAlignment.Left,
+            TextYAlignment = Enum.TextYAlignment.Center,
+            TextWrapped = true,
+        }, parent)
+    end
+
+    local function getViewportSize()
+        local camera = workspace.CurrentCamera
+        if camera and camera.ViewportSize and camera.ViewportSize.X > 10 and camera.ViewportSize.Y > 10 then
+            return camera.ViewportSize
+        end
+        return Vector2.new(1280, 720)
+    end
+
+    local function getGuiParent()
+        if gethui then
+            local ok, result = pcall(gethui)
+            if ok and result then
+                return result
+            end
+        end
+
+        local ok, coreGui = pcall(function()
+            return game:GetService("CoreGui")
+        end)
+        if ok and coreGui then
+            return coreGui
+        end
+
+        return LocalPlayer:WaitForChild("PlayerGui")
+    end
+
+    local function ensureGui()
+        if gui and gui.Parent then
+            return gui
+        end
+
+        local parent = getGuiParent()
+
+        local old = parent:FindFirstChild("LouisUI")
+        if old then
+            old:Destroy()
+        end
+
+        gui = newInstance("ScreenGui", {
+            Name = "LouisUI",
+            ResetOnSpawn = false,
+            IgnoreGuiInset = true,
+            DisplayOrder = 999,
+            ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+        })
+
+        local parented = pcall(function()
+            gui.Parent = parent
+        end)
+        if not parented then
+            gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+        end
+
+        externalContainer = newInstance("Frame", {
+            Name = "ExternalButtons",
+            Size = UDim2.new(1, 0, 1, 0),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            ZIndex = 20,
+        }, gui)
+
+        notifyContainer = newInstance("Frame", {
+            Name = "Notifications",
+            AnchorPoint = Vector2.new(1, 0),
+            Position = UDim2.new(1, -16, 0, 16),
+            Size = UDim2.new(0, 330, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            ZIndex = 60,
+        }, gui)
+        addListLayout(notifyContainer, 8)
+
+        return gui
+    end
+
+    -- One shared drag system for the window, sliders, floating menu button
+    -- and external buttons. This avoids dozens of competing connections.
+    connect(UserInputService.InputChanged, function(input)
+        if not activeDrag then
+            return
+        end
+        if activeDrag.Kind == "Touch" and input ~= activeDrag.Input then
+            return
+        end
+        if activeDrag.Kind == "Mouse" and input.UserInputType ~= Enum.UserInputType.MouseMovement then
+            return
+        end
+        activeDrag.Move(input)
+    end)
+
+    connect(UserInputService.InputEnded, function(input)
+        if not activeDrag then
+            return
+        end
+
+        local ended = false
+        if activeDrag.Kind == "Touch" and input == activeDrag.Input then
+            ended = true
+        elseif activeDrag.Kind == "Mouse" and input.UserInputType == Enum.UserInputType.MouseButton1 then
+            ended = true
+        end
+
+        if ended then
+            local drag = activeDrag
+            activeDrag = nil
+            if drag.End then
+                drag.End(input)
+            end
+        end
+    end)
+
+    local function beginDrag(input, move, finish)
+        local kind = nil
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            kind = "Mouse"
+        elseif input.UserInputType == Enum.UserInputType.Touch then
+            kind = "Touch"
+        else
+            return false
+        end
+
+        activeDrag = {
+            Kind = kind,
+            Input = input,
+            Move = move,
+            End = finish,
+        }
+        return true
+    end
+
+    local function makeFrameDraggable(frame, handle, isLocked, onDragState)
+        connect(handle.InputBegan, function(input)
+            if isLocked and isLocked() then
+                return
+            end
+
+            local startInput = input.Position
+            local startCenter = frame.AbsolutePosition + frame.AbsoluteSize / 2
+            local moved = false
+
+            beginDrag(input, function(currentInput)
+                local delta = currentInput.Position - startInput
+                if math.abs(delta.X) + math.abs(delta.Y) > 7 then
+                    moved = true
+                    if onDragState then
+                        onDragState(true)
+                    end
+                end
+
+                local viewport = getViewportSize()
+                local centerX = clamp(startCenter.X + delta.X, 40, math.max(40, viewport.X - 40))
+                local centerY = clamp(startCenter.Y + delta.Y, 28, math.max(28, viewport.Y - 28))
+                frame.AnchorPoint = Vector2.new(0.5, 0.5)
+                frame.Position = UDim2.new(0, centerX, 0, centerY)
+            end, function()
+                if moved and onDragState then
+                    -- Keep click suppression active until Activated has had
+                    -- a chance to run, then clear it on the next frame.
+                    task.defer(function()
+                        onDragState(false)
+                    end)
+                end
+            end)
+        end)
+    end
+
+    function Library:Destroy()
+        for _, connection in ipairs(self._connections) do
+            pcall(function()
+                connection:Disconnect()
+            end)
+        end
+        self._connections = {}
+        self._notifications = {}
+        self._externalButtons = {}
+        self._window = nil
+        activeDrag = nil
+
+        if gui then
+            gui:Destroy()
+            gui = nil
+            notifyContainer = nil
+            externalContainer = nil
+        end
+
+        local env = (getgenv and getgenv()) or _G
+        if env.__LouisUI == self then
+            env.__LouisUI = nil
+        end
+    end
+
+    function Library:Notify(title, text, duration)
+        if type(title) == "table" then
+            duration = title.Duration or title.duration
+            text = title.Text or title.text or title.Description or title.description
+            title = title.Title or title.title or "Notification"
+        end
+
+        ensureGui()
+
+        title = tostring(title or "Notification")
+        text = tostring(text or "")
+        duration = clamp(tonumber(duration) or 3, 1, 10)
+
+        while #self._notifications >= 5 do
+            local oldest = table.remove(self._notifications, 1)
+            if oldest and oldest.Frame then
+                oldest.Frame:Destroy()
+            end
+        end
+
+        local viewport = getViewportSize()
+        local width = math.min(330, math.max(240, viewport.X - 32))
+
+        local frame = newInstance("Frame", {
+            Name = "Notification",
+            Size = UDim2.new(0, width, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundColor3 = Theme.Panel,
+            BackgroundTransparency = 0.04,
+            BorderSizePixel = 0,
+            ClipsDescendants = true,
+            ZIndex = 61,
+        }, notifyContainer)
+        addCorner(frame, 14)
+        local stroke = addStroke(frame, Theme.Accent, 0.55, 1)
+
+        local accent = newInstance("Frame", {
+            Size = UDim2.new(0, 3, 1, 0),
+            BackgroundColor3 = Theme.Accent,
+            BorderSizePixel = 0,
+            ZIndex = 62,
+        }, frame)
+        addGradient(accent, Theme.Accent, Theme.Accent2, 90)
+
+        local inner = newInstance("Frame", {
+            Position = UDim2.new(0, 14, 0, 0),
+            Size = UDim2.new(1, -42, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            ZIndex = 62,
+        }, frame)
+        addPadding(inner, 0, 0, 10, 10)
+        addListLayout(inner, 3)
+
+        local titleLabel = makeLabel(inner, title, 13, Enum.Font.GothamBold, Theme.Text)
+        titleLabel.Size = UDim2.new(1, 0, 0, 0)
+        titleLabel.AutomaticSize = Enum.AutomaticSize.Y
+        titleLabel.TextYAlignment = Enum.TextYAlignment.Top
+        titleLabel.LayoutOrder = 1
+
+        local textLabel = makeLabel(inner, text, 12, Enum.Font.Gotham, Theme.Muted)
+        textLabel.Size = UDim2.new(1, 0, 0, 0)
+        textLabel.AutomaticSize = Enum.AutomaticSize.Y
+        textLabel.TextYAlignment = Enum.TextYAlignment.Top
+        textLabel.LayoutOrder = 2
+
+        local close = newInstance("TextButton", {
+            AnchorPoint = Vector2.new(1, 0),
+            Position = UDim2.new(1, -8, 0, 8),
+            Size = UDim2.new(0, 22, 0, 22),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            Text = "×",
+            TextSize = 16,
+            Font = Enum.Font.GothamBold,
+            TextColor3 = Theme.Muted,
+            AutoButtonColor = false,
+            ZIndex = 63,
+        }, frame)
+
+        local scale = newInstance("UIScale", { Scale = 0.96 }, frame)
+        tween(scale, 0.18, { Scale = 1 })
+
+        local item = { Frame = frame, Destroyed = false }
+        table.insert(self._notifications, item)
+
+        local function dismiss()
+            if item.Destroyed then
+                return
+            end
+            item.Destroyed = true
+
+            for index, notification in ipairs(self._notifications) do
+                if notification == item then
+                    table.remove(self._notifications, index)
+                    break
+                end
+            end
+
+            tween(frame, 0.16, { BackgroundTransparency = 1 })
+            tween(stroke, 0.16, { Transparency = 1 })
+            tween(titleLabel, 0.16, { TextTransparency = 1 })
+            tween(textLabel, 0.16, { TextTransparency = 1 })
+            tween(close, 0.16, { TextTransparency = 1 })
+            task.delay(0.18, function()
+                if frame.Parent then
+                    frame:Destroy()
+                end
+            end)
+        end
+
+        connect(close.Activated, dismiss)
+        task.delay(duration, dismiss)
+
+        return item
+    end
+
+    local activeExternalTexts = {
+        FOLLOWING = true,
+        FLICKING = true,
+        HOLDING = true,
+        WALKING = true,
+        CHASING = true,
+        TRIPPED = true,
+        FROZEN = true,
+    }
+
+    function Library:CreateExternalButton(name, text, position, callback)
+        if type(name) == "table" then
+            callback = name.Callback or name.callback
+            position = name.Position or name.position
+            text = name.Text or name.text or name.Name or name.name
+            name = name.Name or name.name or text
+        end
+
+        ensureGui()
+
+        name = tostring(name or text or "Button")
+        text = tostring(text or name)
+
+        local button = newInstance("TextButton", {
+            Name = "External_" .. name,
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = position or UDim2.new(0.5, 0, 0.8, 0),
+            Size = UDim2.new(0, 73, 0, 44),
+            BackgroundColor3 = Theme.Panel,
+            BackgroundTransparency = 0.06,
+            BorderSizePixel = 0,
+            Text = text,
+            TextSize = 10,
+            Font = Enum.Font.GothamBold,
+            TextColor3 = Theme.Text,
+            TextWrapped = true,
+            AutoButtonColor = false,
+            Visible = false,
+            ZIndex = 25,
+        }, externalContainer)
+        local corner = addCorner(button, 14)
+        local stroke = addStroke(button, Color3.fromRGB(255, 255, 255), 0.82, 1)
+
+        local object = {
+            Name = name,
+            Text = text,
+            Instance = button,
+            Button = button,
+            _size = 44,
+            _visible = false,
+            _dragLocked = false,
+            _suppressClick = false,
+            _active = false,
+        }
+
+        local function updateStyle()
+            local upper = string.upper(object.Text)
+            object._active = activeExternalTexts[upper] == true or upper:find("%[ON%]", 1) ~= nil
+
+            if object._active then
+                tween(button, 0.16, {
+                    BackgroundColor3 = Theme.Accent,
+                    BackgroundTransparency = 0.04,
+                    TextColor3 = Color3.fromRGB(255, 255, 255),
+                })
+                tween(stroke, 0.16, { Color = Theme.Accent2, Transparency = 0.25 })
+            else
+                tween(button, 0.16, {
+                    BackgroundColor3 = Theme.Panel,
+                    BackgroundTransparency = 0.06,
+                    TextColor3 = Theme.Text,
+                })
+                tween(stroke, 0.16, { Color = Color3.fromRGB(255, 255, 255), Transparency = 0.82 })
+            end
+        end
+
+        function object:SetVisible(visible)
+            self._visible = visible == true
+            button.Visible = self._visible
+        end
+
+        function object:GetVisible()
+            return self._visible
+        end
+
+        function object:SetText(newText)
+            self.Text = tostring(newText or "")
+            button.Text = self.Text
+            updateStyle()
+        end
+
+        function object:SetSize(size)
+            size = clamp(tonumber(size) or 44, 18, 140)
+            self._size = size
+            button.Size = UDim2.new(0, size * 1.65, 0, size)
+            button.TextSize = clamp(size * 0.23, 7, 12)
+            corner.CornerRadius = UDim.new(0, math.min(16, size * 0.32))
+        end
+
+        function object:SetDragLock(locked)
+            self._dragLocked = locked == true
+        end
+
+        makeFrameDraggable(button, button, function()
+            return object._dragLocked
+        end, function(dragging)
+            object._suppressClick = dragging
+        end)
+
+        connect(button.Activated, function()
+            if object._suppressClick then
+                object._suppressClick = false
+                return
+            end
+            local ok, err = protectCallback(name, callback)
+            if not ok then
+                Library:Notify("Error", tostring(err), 3)
+            end
+        end)
+
+        connect(button.MouseEnter, function()
+            if not object._active then
+                tween(button, 0.14, { BackgroundColor3 = Theme.CardHover })
+            end
+        end)
+        connect(button.MouseLeave, function()
+            if not object._active then
+                tween(button, 0.14, { BackgroundColor3 = Theme.Panel })
+            end
+        end)
+
+        object:SetSize(44)
+        object:SetText(text)
+        table.insert(self._externalButtons, object)
+        return object
+    end
+
+    local TabMethods = {}
+    local WindowMethods = {}
+
+    local iconMap = {
+        home = "🏠",
+        swords = "⚔️",
+        eye = "👁️",
+        crosshair = "🎯",
+        crown = "👑",
+        keyboard = "⌨️",
+        sliders = "🎚️",
+    }
+
+    local shortTabNames = {
+        Welcome = "Home",
+        Combat = "Combat",
+        Visuals = "Visuals",
+        ["Custom Crosshairs"] = "Crosshair",
+        Premium = "Premium",
+        ["Keybind Settings"] = "Keybinds",
+        ["Controls & Scales"] = "Controls",
+    }
+
+    local function nextLayoutOrder(tab)
+        tab._layoutOrder = (tab._layoutOrder or 0) + 1
+        return tab._layoutOrder
+    end
+
+    local function createCard(tab, height)
+        local card = newInstance("Frame", {
+            Size = UDim2.new(1, 0, 0, height or 0),
+            AutomaticSize = height and Enum.AutomaticSize.None or Enum.AutomaticSize.Y,
+            BackgroundColor3 = Theme.Card,
+            BackgroundTransparency = 0.06,
+            BorderSizePixel = 0,
+            ClipsDescendants = true,
+            LayoutOrder = nextLayoutOrder(tab),
+            ZIndex = 34,
+        }, tab.Page)
+        addCorner(card, 14)
+        addStroke(card, Color3.fromRGB(255, 255, 255), 0.93, 1)
+        return card
+    end
+
+    local function addOverlayButton(parent, height)
+        return newInstance("TextButton", {
+            Size = height and UDim2.new(1, 0, 0, height) or UDim2.new(1, 0, 1, 0),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            Text = "",
+            AutoButtonColor = false,
+            ZIndex = 40,
+        }, parent)
+    end
+
+    local function addHover(card, overlay)
+        connect(overlay.MouseEnter, function()
+            tween(card, 0.14, { BackgroundColor3 = Theme.CardHover })
+        end)
+        connect(overlay.MouseLeave, function()
+            tween(card, 0.14, { BackgroundColor3 = Theme.Card })
+        end)
+    end
+
+    function TabMethods:CreateParagraph(title, text)
+        local card = createCard(self, nil)
+
+        local accent = newInstance("Frame", {
+            Position = UDim2.new(0, 0, 0, 12),
+            Size = UDim2.new(0, 3, 1, -24),
+            BackgroundColor3 = Theme.Accent,
+            BorderSizePixel = 0,
+            ZIndex = 35,
+        }, card)
+        addGradient(accent, Theme.Accent, Theme.Accent2, 90)
+
+        local inner = newInstance("Frame", {
+            Position = UDim2.new(0, 14, 0, 0),
+            Size = UDim2.new(1, -28, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            ZIndex = 35,
+        }, card)
+        addPadding(inner, 0, 0, 10, 10)
+        addListLayout(inner, 4)
+
+        local titleLabel = makeLabel(inner, title, 14, Enum.Font.GothamBold, Theme.Text)
+        titleLabel.Size = UDim2.new(1, 0, 0, 0)
+        titleLabel.AutomaticSize = Enum.AutomaticSize.Y
+        titleLabel.TextYAlignment = Enum.TextYAlignment.Top
+        titleLabel.LayoutOrder = 1
+
+        local textLabel = makeLabel(inner, text, 12, Enum.Font.Gotham, Theme.Muted)
+        textLabel.Size = UDim2.new(1, 0, 0, 0)
+        textLabel.AutomaticSize = Enum.AutomaticSize.Y
+        textLabel.TextYAlignment = Enum.TextYAlignment.Top
+        textLabel.LayoutOrder = 2
+
+        local object = {
+            Instance = card,
+            Title = tostring(title or ""),
+            Text = tostring(text or ""),
+        }
+
+        function object:Set(newTitle, newText)
+            if newTitle ~= nil then
+                self.Title = tostring(newTitle)
+                titleLabel.Text = self.Title
+            end
+            if newText ~= nil then
+                self.Text = tostring(newText)
+                textLabel.Text = self.Text
+            end
+        end
+
+        function object:SetText(newText)
+            self:Set(nil, newText)
+        end
+
+        return object
+    end
+
+    function TabMethods:CreateButton(text, callback)
+        if type(text) == "table" then
+            callback = text.Callback or text.callback
+            text = text.Text or text.text or text.Name or text.name
+        end
+
+        local card = createCard(self, 46)
+        card.BackgroundTransparency = 1
+
+        local background = newInstance("Frame", {
+            Size = UDim2.new(1, 0, 1, 0),
+            BackgroundColor3 = Theme.Accent,
+            BorderSizePixel = 0,
+            ZIndex = 34,
+        }, card)
+        addGradient(background, Theme.Accent, Theme.Accent2, 0)
+
+        local label = makeLabel(card, text, 13, Enum.Font.GothamBold, Color3.fromRGB(255, 255, 255), Enum.TextXAlignment.Center)
+        label.Size = UDim2.new(1, -24, 1, 0)
+        label.Position = UDim2.new(0, 12, 0, 0)
+        label.ZIndex = 36
+
+        local overlay = addOverlayButton(card)
+        connect(overlay.MouseEnter, function()
+            tween(background, 0.14, { BackgroundTransparency = 0.12 })
+        end)
+        connect(overlay.MouseLeave, function()
+            tween(background, 0.14, { BackgroundTransparency = 0 })
+        end)
+        connect(overlay.Activated, function()
+            local ok, err = protectCallback(tostring(text), callback)
+            if not ok then
+                Library:Notify("Error", tostring(err), 3)
+            end
+        end)
+
+        local object = {
+            Instance = card,
+            Text = tostring(text or ""),
+        }
+
+        function object:SetText(newText)
+            self.Text = tostring(newText or "")
+            label.Text = self.Text
+        end
+
+        return object
+    end
+
+    function TabMethods:CreateToggle(text, default, flag, callback)
+        if type(text) == "table" then
+            callback = text.Callback or text.callback
+            flag = text.Flag or text.flag
+            default = text.Default
+            if default == nil then
+                default = text.default
+            end
+            text = text.Text or text.text or text.Name or text.name
+        end
+
+        local card = createCard(self, 50)
+        local label = makeLabel(card, text, 13, Enum.Font.GothamSemibold, Theme.Text)
+        label.Position = UDim2.new(0, 14, 0, 0)
+        label.Size = UDim2.new(1, -84, 1, 0)
+        label.ZIndex = 36
+
+        local switch = newInstance("Frame", {
+            AnchorPoint = Vector2.new(1, 0.5),
+            Position = UDim2.new(1, -14, 0.5, 0),
+            Size = UDim2.new(0, 46, 0, 26),
+            BackgroundColor3 = Theme.Track,
+            BorderSizePixel = 0,
+            ClipsDescendants = true,
+            ZIndex = 36,
+        }, card)
+        addCorner(switch, 13)
+
+        local switchGradient = newInstance("Frame", {
+            Size = UDim2.new(1, 0, 1, 0),
+            BackgroundColor3 = Theme.Accent,
+            BorderSizePixel = 0,
+            Visible = false,
+            ZIndex = 36,
+        }, switch)
+        addGradient(switchGradient, Theme.Accent, Theme.Accent2, 0)
+
+        local knob = newInstance("Frame", {
+            Position = UDim2.new(0, 3, 0, 3),
+            Size = UDim2.new(0, 20, 0, 20),
+            BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+            BorderSizePixel = 0,
+            ZIndex = 37,
+        }, switch)
+        addCorner(knob, 10)
+
+        local object = {
+            Instance = card,
+            Text = tostring(text or ""),
+            Flag = flag,
+            Value = default == true,
+        }
+
+        local function updateVisual(animated)
+            switchGradient.Visible = object.Value
+            local knobPosition = object.Value and UDim2.new(0, 23, 0, 3) or UDim2.new(0, 3, 0, 3)
+            if animated then
+                tween(knob, 0.18, { Position = knobPosition })
+            else
+                knob.Position = knobPosition
+            end
+            if flag then
+                Library.Flags[flag] = object.Value
+            end
+        end
+
+        function object:Set(value, fireCallback)
+            self.Value = value == true
+            updateVisual(true)
+            if fireCallback then
+                protectCallback(self.Text, callback, self.Value)
+            end
+        end
+
+        function object:Get()
+            return self.Value
+        end
+
+        local overlay = addOverlayButton(card)
+        addHover(card, overlay)
+        connect(overlay.Activated, function()
+            object:Set(not object.Value, true)
+        end)
+
+        updateVisual(false)
+        return object
+    end
+
+    local decimalSliderFlags = {
+        LocalHitboxSize = true,
+        WH_Distance = true,
+    }
+
+    local function formatSliderValue(value, step)
+        if step < 1 then
+            local formatted = string.format("%.1f", value)
+            formatted = formatted:gsub("%.0$", "")
+            return formatted
+        end
+        return tostring(math.floor(value + 0.5))
+    end
+
+    function TabMethods:CreateSlider(text, minimum, maximum, default, flag, callback)
+        if type(text) == "table" then
+            callback = text.Callback or text.callback
+            flag = text.Flag or text.flag
+            default = text.Default
+            if default == nil then
+                default = text.default
+            end
+            maximum = text.Max or text.max or text.Maximum or text.maximum
+            minimum = text.Min or text.min or text.Minimum or text.minimum
+            text = text.Text or text.text or text.Name or text.name
+        end
+
+        minimum = tonumber(minimum) or 0
+        maximum = tonumber(maximum) or 100
+        if maximum <= minimum then
+            maximum = minimum + 1
+        end
+
+        default = clamp(tonumber(default) or minimum, minimum, maximum)
+
+        local step = 1
+        if decimalSliderFlags[flag] or default % 1 ~= 0 then
+            step = 0.1
+        end
+
+        local card = createCard(self, 62)
+        local label = makeLabel(card, text, 13, Enum.Font.GothamSemibold, Theme.Text)
+        label.Position = UDim2.new(0, 14, 0, 7)
+        label.Size = UDim2.new(1, -104, 0, 22)
+        label.ZIndex = 36
+
+        local valuePill = newInstance("Frame", {
+            AnchorPoint = Vector2.new(1, 0),
+            Position = UDim2.new(1, -14, 0, 7),
+            Size = UDim2.new(0, 64, 0, 24),
+            BackgroundColor3 = Theme.Panel,
+            BorderSizePixel = 0,
+            ZIndex = 36,
+        }, card)
+        addCorner(valuePill, 8)
+
+        local valueLabel = makeLabel(valuePill, "", 12, Enum.Font.GothamBold, Theme.Accent2, Enum.TextXAlignment.Center)
+        valueLabel.Size = UDim2.new(1, 0, 1, 0)
+        valueLabel.ZIndex = 37
+
+        local track = newInstance("Frame", {
+            Position = UDim2.new(0, 14, 0, 43),
+            Size = UDim2.new(1, -28, 0, 6),
+            BackgroundColor3 = Theme.Track,
+            BorderSizePixel = 0,
+            ClipsDescendants = true,
+            ZIndex = 36,
+        }, card)
+        addCorner(track, 3)
+
+        local fill = newInstance("Frame", {
+            Size = UDim2.new(0, 0, 1, 0),
+            BackgroundColor3 = Theme.Accent,
+            BorderSizePixel = 0,
+            ZIndex = 36,
+        }, track)
+        addGradient(fill, Theme.Accent, Theme.Accent2, 0)
+        addCorner(fill, 3)
+
+        local knob = newInstance("Frame", {
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.new(0, 14, 0, 46),
+            Size = UDim2.new(0, 16, 0, 16),
+            BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+            BorderSizePixel = 0,
+            ZIndex = 38,
+        }, card)
+        addCorner(knob, 8)
+        addStroke(knob, Theme.Accent, 0.2, 1)
+
+        local object = {
+            Instance = card,
+            Text = tostring(text or ""),
+            Flag = flag,
+            Min = minimum,
+            Max = maximum,
+            Value = default,
+            _lastCallbackAt = 0,
+            _pendingValue = nil,
+            _callbackScheduled = false,
+        }
+
+        local function snap(value)
+            value = clamp(tonumber(value) or minimum, minimum, maximum)
+            value = math.floor((value - minimum) / step + 0.5) * step + minimum
+            value = clamp(value, minimum, maximum)
+            -- Avoid values such as 2.5000000001 in Config.
+            return math.floor(value * 10 + 0.5) / 10
+        end
+
+        local function updateVisual()
+            local alpha = (object.Value - minimum) / (maximum - minimum)
+            fill.Size = UDim2.new(alpha, 0, 1, 0)
+            knob.Position = UDim2.new(alpha, 14 - alpha * 28, 0, 46)
+            valueLabel.Text = formatSliderValue(object.Value, step)
+            if flag then
+                Library.Flags[flag] = object.Value
+            end
+        end
+
+        local function fireCallback(force)
+            if type(callback) ~= "function" then
+                return
+            end
+
+            local now = os.clock()
+            if force or now - object._lastCallbackAt >= 0.05 then
+                object._lastCallbackAt = now
+                object._pendingValue = nil
+                protectCallback(object.Text, callback, object.Value)
+                return
+            end
+
+            object._pendingValue = object.Value
+            if not object._callbackScheduled then
+                object._callbackScheduled = true
+                task.delay(0.05, function()
+                    object._callbackScheduled = false
+                    if object._pendingValue ~= nil then
+                        object._lastCallbackAt = os.clock()
+                        local pending = object._pendingValue
+                        object._pendingValue = nil
+                        protectCallback(object.Text, callback, pending)
+                    end
+                end)
+            end
+        end
+
+        function object:Set(value, fire)
+            self.Value = snap(value)
+            updateVisual()
+            if fire then
+                fireCallback(true)
+            end
+        end
+
+        function object:Get()
+            return self.Value
+        end
+
+        local function setFromInput(input, forceCallback)
+            local trackWidth = math.max(1, track.AbsoluteSize.X)
+            local alpha = clamp((input.Position.X - track.AbsolutePosition.X) / trackWidth, 0, 1)
+            local newValue = snap(minimum + alpha * (maximum - minimum))
+            if newValue ~= object.Value then
+                object.Value = newValue
+                updateVisual()
+                fireCallback(forceCallback)
+            elseif forceCallback then
+                fireCallback(true)
+            end
+        end
+
+        local overlay = addOverlayButton(card)
+        addHover(card, overlay)
+        connect(overlay.InputBegan, function(input)
+            if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
+                return
+            end
+            setFromInput(input, false)
+            beginDrag(input, function(currentInput)
+                setFromInput(currentInput, false)
+            end, function(currentInput)
+                setFromInput(currentInput, true)
+            end)
+        end)
+
+        object.Value = snap(default)
+        updateVisual()
+        return object
+    end
+
+    function TabMethods:CreateDropdown(text, options, default, flag, callback)
+        if type(text) == "table" then
+            callback = text.Callback or text.callback
+            flag = text.Flag or text.flag
+            default = text.Default
+            if default == nil then
+                default = text.default
+            end
+            options = text.Options or text.options
+            text = text.Text or text.text or text.Name or text.name
+        end
+
+        options = type(options) == "table" and options or {}
+
+        local card = createCard(self, nil)
+        local label = makeLabel(card, text, 13, Enum.Font.GothamSemibold, Theme.Text)
+        label.Position = UDim2.new(0, 14, 0, 0)
+        label.Size = UDim2.new(1, -210, 0, 48)
+        label.ZIndex = 36
+
+        local selectedPill = newInstance("Frame", {
+            AnchorPoint = Vector2.new(1, 0),
+            Position = UDim2.new(1, -14, 0, 8),
+            Size = UDim2.new(0, 176, 0, 32),
+            BackgroundColor3 = Theme.Panel,
+            BorderSizePixel = 0,
+            ZIndex = 36,
+        }, card)
+        addCorner(selectedPill, 9)
+        addStroke(selectedPill, Color3.fromRGB(255, 255, 255), 0.9, 1)
+
+        local selectedLabel = makeLabel(selectedPill, tostring(default or "Select"), 12, Enum.Font.GothamSemibold, Theme.Text)
+        selectedLabel.Position = UDim2.new(0, 10, 0, 0)
+        selectedLabel.Size = UDim2.new(1, -36, 1, 0)
+        selectedLabel.TextTruncate = Enum.TextTruncate.AtEnd
+        selectedLabel.ZIndex = 37
+
+        local chevron = makeLabel(selectedPill, "▾", 14, Enum.Font.GothamBold, Theme.Muted, Enum.TextXAlignment.Center)
+        chevron.AnchorPoint = Vector2.new(1, 0)
+        chevron.Position = UDim2.new(1, -4, 0, 0)
+        chevron.Size = UDim2.new(0, 24, 1, 0)
+        chevron.ZIndex = 37
+
+        local optionsFrame = newInstance("Frame", {
+            Position = UDim2.new(0, 14, 0, 52),
+            Size = UDim2.new(1, -28, 0, 0),
+            BackgroundColor3 = Theme.Panel,
+            BackgroundTransparency = 0.02,
+            BorderSizePixel = 0,
+            ClipsDescendants = true,
+            Visible = false,
+            ZIndex = 39,
+        }, card)
+        addCorner(optionsFrame, 10)
+        addStroke(optionsFrame, Color3.fromRGB(255, 255, 255), 0.9, 1)
+
+        local optionsScroll = newInstance("ScrollingFrame", {
+            Size = UDim2.new(1, 0, 1, 0),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            ScrollBarThickness = 3,
+            ScrollBarImageColor3 = Theme.Accent,
+            AutomaticCanvasSize = Enum.AutomaticSize.Y,
+            CanvasSize = UDim2.new(0, 0, 0, 0),
+            ZIndex = 39,
+        }, optionsFrame)
+        addPadding(optionsScroll, 6, 6, 6, 6)
+        addListLayout(optionsScroll, 4)
+
+        -- Reserve the header height even while the options are closed.
+        local spacer = newInstance("Frame", {
+            Size = UDim2.new(1, 0, 0, 48),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            ZIndex = 34,
+        }, card)
+
+        local object = {
+            Instance = card,
+            Text = tostring(text or ""),
+            Flag = flag,
+            Options = options,
+            Value = default,
+            _open = false,
+            _built = false,
+            _optionRows = {},
+        }
+
+        local function refreshOptionStyles()
+            for _, row in ipairs(object._optionRows) do
+                local selected = row.Value == object.Value
+                row.Frame.BackgroundColor3 = selected and Theme.Accent or Theme.Card
+                row.Frame.BackgroundTransparency = selected and 0.78 or 0.25
+                row.Label.TextColor3 = selected and Theme.Accent2 or Theme.Text
+                row.Label.Font = selected and Enum.Font.GothamBold or Enum.Font.GothamSemibold
+            end
+        end
+
+        local function closeDropdown()
+            object._open = false
+            optionsFrame.Visible = false
+            optionsFrame.Size = UDim2.new(1, -28, 0, 0)
+            spacer.Size = UDim2.new(1, 0, 0, 48)
+            chevron.Text = "▾"
+            if self._openDropdown == object then
+                self._openDropdown = nil
+            end
+        end
+
+        local function buildOptions()
+            if object._built then
+                return
+            end
+            object._built = true
+
+            for index, option in ipairs(options) do
+                local optionText = tostring(option)
+                local row = newInstance("Frame", {
+                    Size = UDim2.new(1, 0, 0, 34),
+                    BackgroundColor3 = Theme.Card,
+                    BackgroundTransparency = 0.25,
+                    BorderSizePixel = 0,
+                    LayoutOrder = index,
+                    ZIndex = 40,
+                }, optionsScroll)
+                addCorner(row, 8)
+
+                local optionLabel = makeLabel(row, optionText, 12, Enum.Font.GothamSemibold, Theme.Text)
+                optionLabel.Position = UDim2.new(0, 10, 0, 0)
+                optionLabel.Size = UDim2.new(1, -20, 1, 0)
+                optionLabel.TextTruncate = Enum.TextTruncate.AtEnd
+                optionLabel.ZIndex = 41
+
+                local overlay = addOverlayButton(row)
+                overlay.ZIndex = 42
+
+                table.insert(object._optionRows, {
+                    Value = option,
+                    Frame = row,
+                    Label = optionLabel,
+                })
+
+                connect(overlay.MouseEnter, function()
+                    if object.Value ~= option then
+                        tween(row, 0.12, { BackgroundColor3 = Theme.CardHover, BackgroundTransparency = 0.1 })
+                    end
+                end)
+                connect(overlay.MouseLeave, function()
+                    refreshOptionStyles()
+                end)
+                connect(overlay.Activated, function()
+                    object:Set(option, true)
+                    closeDropdown()
+                end)
+            end
+
+            refreshOptionStyles()
+        end
+
+        local function openDropdown()
+            if self._openDropdown and self._openDropdown ~= object and self._openDropdown.Close then
+                self._openDropdown:Close()
+            end
+
+            buildOptions()
+            object._open = true
+            self._openDropdown = object
+
+            local height = math.min(184, #options * 38 + 12)
+            optionsFrame.Size = UDim2.new(1, -28, 0, height)
+            optionsFrame.Visible = true
+            spacer.Size = UDim2.new(1, 0, 0, 56 + height)
+            chevron.Text = "▴"
+            refreshOptionStyles()
+        end
+
+        function object:Set(value, fireCallback)
+            self.Value = value
+            selectedLabel.Text = tostring(value or "Select")
+            if flag then
+                Library.Flags[flag] = value
+            end
+            refreshOptionStyles()
+            if fireCallback then
+                protectCallback(self.Text, callback, value)
+            end
+        end
+
+        function object:Get()
+            return self.Value
+        end
+
+        function object:Close()
+            closeDropdown()
+        end
+
+        function object:Open()
+            openDropdown()
+        end
+
+        local overlay = addOverlayButton(card, 48)
+        addHover(card, overlay)
+        connect(overlay.Activated, function()
+            if object._open then
+                closeDropdown()
+            else
+                openDropdown()
+            end
+        end)
+
+        if flag then
+            Library.Flags[flag] = default
+        end
+
+        return object
+    end
+
+    local keyCodeAliases = {
+        rightctrl = "RightControl",
+        rctrl = "RightControl",
+        leftctrl = "LeftControl",
+        lctrl = "LeftControl",
+        esc = "Escape",
+        spacebar = "Space",
+        del = "Delete",
+        ins = "Insert",
+        pgup = "PageUp",
+        pgdn = "PageDown",
+    }
+
+    local function canonicalKeyCodeName(text)
+        local cleaned = trim(text)
+        local alias = keyCodeAliases[string.lower(cleaned)]
+        if alias then
+            return alias
+        end
+
+        local ok, items = pcall(function()
+            return Enum.KeyCode:GetEnumItems()
+        end)
+        if ok and items then
+            local lowered = string.lower(cleaned)
+            for _, item in ipairs(items) do
+                if string.lower(item.Name) == lowered then
+                    return item.Name
+                end
+            end
+        end
+
+        return cleaned
+    end
+
+    function TabMethods:CreateTextBox(text, placeholderOrDefault, flag, callback)
+        if type(text) == "table" then
+            callback = text.Callback or text.callback
+            flag = text.Flag or text.flag
+            placeholderOrDefault = text.Placeholder or text.placeholder or text.Default or text.default
+            text = text.Text or text.text or text.Name or text.name
+        end
+
+        local card = createCard(self, 52)
+        local label = makeLabel(card, text, 13, Enum.Font.GothamSemibold, Theme.Text)
+        label.Position = UDim2.new(0, 14, 0, 0)
+        label.Size = UDim2.new(1, -214, 1, 0)
+        label.ZIndex = 36
+
+        local inputFrame = newInstance("Frame", {
+            AnchorPoint = Vector2.new(1, 0.5),
+            Position = UDim2.new(1, -14, 0.5, 0),
+            Size = UDim2.new(0, 186, 0, 36),
+            BackgroundColor3 = Theme.Background,
+            BackgroundTransparency = 0.08,
+            BorderSizePixel = 0,
+            ZIndex = 36,
+        }, card)
+        addCorner(inputFrame, 9)
+        local inputStroke = addStroke(inputFrame, Color3.fromRGB(255, 255, 255), 0.88, 1)
+
+        local supplied = tostring(placeholderOrDefault or "")
+        local looksLikePlaceholder = supplied:find("%s") ~= nil or supplied:find("%.%.%.") ~= nil
+        local initialText = looksLikePlaceholder and "" or supplied
+        local placeholder = supplied ~= "" and supplied or "Type here..."
+
+        local textBox = newInstance("TextBox", {
+            Position = UDim2.new(0, 10, 0, 0),
+            Size = UDim2.new(1, -20, 1, 0),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            Text = initialText,
+            PlaceholderText = placeholder,
+            PlaceholderColor3 = Theme.Muted,
+            TextSize = 13,
+            Font = Enum.Font.GothamSemibold,
+            TextColor3 = Theme.Text,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            ClearTextOnFocus = false,
+            ZIndex = 37,
+        }, inputFrame)
+
+        local object = {
+            Instance = card,
+            TextBox = textBox,
+            Text = tostring(text or ""),
+            Flag = flag,
+            Value = initialText,
+            _lastSubmitted = initialText,
+        }
+
+        function object:Set(value, fireCallback)
+            value = tostring(value or "")
+            self.Value = value
+            self._lastSubmitted = value
+            textBox.Text = value
+            if flag then
+                Library.Flags[flag] = value
+            end
+            if fireCallback then
+                protectCallback(self.Text, callback, value)
+            end
+        end
+
+        function object:Get()
+            return textBox.Text
+        end
+
+        connect(textBox.Focused, function()
+            tween(inputStroke, 0.14, { Color = Theme.Accent, Transparency = 0.25 })
+            if textBox.Text ~= "" then
+                pcall(function()
+                    textBox.SelectionStart = 1
+                    textBox.CursorPosition = #textBox.Text + 1
+                end)
+            end
+        end)
+
+        connect(textBox.FocusLost, function()
+            tween(inputStroke, 0.14, { Color = Color3.fromRGB(255, 255, 255), Transparency = 0.88 })
+
+            local value = trim(textBox.Text)
+            if value == "" then
+                textBox.Text = object._lastSubmitted
+                return
+            end
+
+            if flag and tostring(flag):find("Keybind", 1, true) then
+                value = canonicalKeyCodeName(value)
+                textBox.Text = value
+            end
+
+            if value == object._lastSubmitted then
+                return
+            end
+
+            object.Value = value
+            object._lastSubmitted = value
+            if flag then
+                Library.Flags[flag] = value
+            end
+            protectCallback(object.Text, callback, value)
+        end)
+
+        if flag then
+            Library.Flags[flag] = initialText
+        end
+
+        return object
+    end
+
+    function WindowMethods:SetVisible(visible)
+        self._visible = visible == true
+        self.Frame.Visible = self._visible
+        if self.FloatingButton then
+            self.FloatingButton.Visible = not self._visible
+        end
+    end
+
+    function WindowMethods:Toggle()
+        self:SetVisible(not self._visible)
+    end
+
+    function WindowMethods:SetDragLock(locked)
+        self._dragLocked = locked == true
+    end
+
+    function WindowMethods:BindToggleKey(keyCode)
+        if self._toggleConnection then
+            pcall(function()
+                self._toggleConnection:Disconnect()
+            end)
+            self._toggleConnection = nil
+        end
+
+        self._toggleKey = keyCode
+        if not keyCode or keyCode == Enum.KeyCode.None then
+            return
+        end
+
+        self._toggleConnection = connect(UserInputService.InputBegan, function(input, gameProcessed)
+            if gameProcessed then
+                return
+            end
+            if input.KeyCode == keyCode then
+                self:Toggle()
+            end
+        end)
+    end
+
+    function WindowMethods:Destroy()
+        if self._toggleConnection then
+            pcall(function()
+                self._toggleConnection:Disconnect()
+            end)
+            self._toggleConnection = nil
+        end
+        if self.Frame then
+            self.Frame:Destroy()
+        end
+        if self.FloatingButton then
+            self.FloatingButton:Destroy()
+        end
+        if Library._window == self then
+            Library._window = nil
+        end
+    end
+
+    function WindowMethods:CreateTab(name, icon)
+        if type(name) == "table" then
+            icon = name.Icon or name.icon
+            name = name.Name or name.name or name.Text or name.text
+        end
+
+        name = tostring(name or "Tab")
+        icon = tostring(icon or "")
+
+        local button = newInstance("Frame", {
+            Name = "Tab_" .. name,
+            Size = UDim2.new(1, 0, 0, 48),
+            BackgroundColor3 = Theme.Card,
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            ClipsDescendants = true,
+            LayoutOrder = #self._tabs + 1,
+            ZIndex = 33,
+        }, self.Sidebar)
+        addCorner(button, 12)
+
+        local activeBackground = newInstance("Frame", {
+            Size = UDim2.new(1, 0, 1, 0),
+            BackgroundColor3 = Theme.Accent,
+            BorderSizePixel = 0,
+            Visible = false,
+            ZIndex = 33,
+        }, button)
+        addGradient(activeBackground, Theme.Accent, Theme.Accent2, 0)
+
+        local iconLabel = makeLabel(button, iconMap[string.lower(icon)] or "◆", 16, Enum.Font.GothamBold, Theme.Text, Enum.TextXAlignment.Center)
+        iconLabel.ZIndex = 35
+
+        local nameLabel = makeLabel(button, name, 13, Enum.Font.GothamSemibold, Theme.Muted)
+        nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
+        nameLabel.ZIndex = 35
+
+        local overlay = addOverlayButton(button)
+        overlay.ZIndex = 36
+
+        local page = newInstance("ScrollingFrame", {
+            Name = "Page_" .. name,
+            Size = UDim2.new(1, 0, 1, 0),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            ScrollBarThickness = 3,
+            ScrollBarImageColor3 = Theme.Accent,
+            AutomaticCanvasSize = Enum.AutomaticSize.Y,
+            CanvasSize = UDim2.new(0, 0, 0, 0),
+            Visible = false,
+            ZIndex = 32,
+        }, self.Content)
+        addPadding(page, 14, 14, 14, 14)
+        addListLayout(page, 8)
+
+        local tab = {
+            Name = name,
+            ShortName = shortTabNames[name] or name:match("^(%S+)") or name,
+            Icon = icon,
+            Page = page,
+            Button = button,
+            Window = self,
+            _layoutOrder = 0,
+            _openDropdown = nil,
+            _iconLabel = iconLabel,
+            _nameLabel = nameLabel,
+            _activeBackground = activeBackground,
+        }
+        setmetatable(tab, { __index = TabMethods })
+        table.insert(self._tabs, tab)
+
+        connect(overlay.MouseEnter, function()
+            if self._selectedTab ~= tab then
+                tween(button, 0.14, { BackgroundTransparency = 0.55 })
+            end
+        end)
+        connect(overlay.MouseLeave, function()
+            if self._selectedTab ~= tab then
+                tween(button, 0.14, { BackgroundTransparency = 1 })
+            end
+        end)
+        connect(overlay.Activated, function()
+            self:SelectTab(tab)
+        end)
+
+        if self._layout then
+            self._layout()
+        end
+        if not self._selectedTab then
+            self:SelectTab(tab)
+        end
+
+        return tab
+    end
+
+    function WindowMethods:SelectTab(tabToSelect)
+        self._selectedTab = tabToSelect
+
+        for _, tab in ipairs(self._tabs) do
+            local selected = tab == tabToSelect
+            tab.Page.Visible = selected
+            tab._activeBackground.Visible = selected
+            tab.Button.BackgroundTransparency = selected and 0 or 1
+            tab._nameLabel.TextColor3 = selected and Color3.fromRGB(255, 255, 255) or Theme.Muted
+            tab._nameLabel.Font = selected and Enum.Font.GothamBold or Enum.Font.GothamSemibold
+            if not selected and tab._openDropdown and tab._openDropdown.Close then
+                tab._openDropdown:Close()
+            end
+        end
+    end
+
+    function Library:CreateWindow(title, subtitle)
+        if type(title) == "table" then
+            subtitle = title.Subtitle or title.subtitle
+            title = title.Title or title.title or title.Name or title.name
+        end
+
+        ensureGui()
+
+        if self._window then
+            self._window:Destroy()
+        end
+
+        title = tostring(title or "Louis Hub")
+        subtitle = tostring(subtitle or "")
+
+        local viewport = getViewportSize()
+        local frame = newInstance("Frame", {
+            Name = "LouisWindow",
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.new(0, viewport.X / 2, 0, viewport.Y / 2),
+            Size = UDim2.new(0, 700, 0, 480),
+            BackgroundColor3 = Theme.Background,
+            BackgroundTransparency = 0.03,
+            BorderSizePixel = 0,
+            ClipsDescendants = true,
+            ZIndex = 30,
+        }, gui)
+        addCorner(frame, 18)
+        addStroke(frame, Color3.fromRGB(255, 255, 255), 0.88, 1)
+        addGradient(frame, Theme.Background, Theme.Panel, 90)
+
+        local topbar = newInstance("Frame", {
+            Name = "Topbar",
+            Size = UDim2.new(1, 0, 0, 56),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            ZIndex = 31,
+        }, frame)
+
+        local logo = newInstance("Frame", {
+            Position = UDim2.new(0, 14, 0, 11),
+            Size = UDim2.new(0, 34, 0, 34),
+            BackgroundColor3 = Theme.Accent,
+            BorderSizePixel = 0,
+            ZIndex = 32,
+        }, topbar)
+        addCorner(logo, 10)
+        addGradient(logo, Theme.Accent, Theme.Accent2, 45)
+
+        local logoLabel = makeLabel(logo, "L", 18, Enum.Font.GothamBold, Color3.fromRGB(255, 255, 255), Enum.TextXAlignment.Center)
+        logoLabel.Size = UDim2.new(1, 0, 1, 0)
+        logoLabel.ZIndex = 33
+
+        local titleLabel = makeLabel(topbar, title, 15, Enum.Font.GothamBold, Theme.Text)
+        titleLabel.Position = UDim2.new(0, 58, 0, 8)
+        titleLabel.Size = UDim2.new(1, -122, 0, 22)
+        titleLabel.TextTruncate = Enum.TextTruncate.AtEnd
+        titleLabel.ZIndex = 32
+
+        local subtitleLabel = makeLabel(topbar, subtitle, 11, Enum.Font.Gotham, Theme.Muted)
+        subtitleLabel.Position = UDim2.new(0, 58, 0, 30)
+        subtitleLabel.Size = UDim2.new(1, -122, 0, 18)
+        subtitleLabel.TextTruncate = Enum.TextTruncate.AtEnd
+        subtitleLabel.ZIndex = 32
+
+        local minimize = newInstance("TextButton", {
+            Name = "Minimize",
+            AnchorPoint = Vector2.new(1, 0),
+            Position = UDim2.new(1, -14, 0, 11),
+            Size = UDim2.new(0, 34, 0, 34),
+            BackgroundColor3 = Theme.Card,
+            BackgroundTransparency = 0.15,
+            BorderSizePixel = 0,
+            Text = "—",
+            TextSize = 16,
+            Font = Enum.Font.GothamBold,
+            TextColor3 = Theme.Text,
+            AutoButtonColor = false,
+            ZIndex = 34,
+        }, topbar)
+        addCorner(minimize, 10)
+
+        local sidebar = newInstance("ScrollingFrame", {
+            Name = "Sidebar",
+            Position = UDim2.new(0, 0, 0, 56),
+            Size = UDim2.new(0, 172, 1, -56),
+            BackgroundColor3 = Theme.Panel,
+            BackgroundTransparency = 0.38,
+            BorderSizePixel = 0,
+            ScrollBarThickness = 0,
+            AutomaticCanvasSize = Enum.AutomaticSize.Y,
+            CanvasSize = UDim2.new(0, 0, 0, 0),
+            ZIndex = 31,
+        }, frame)
+        addPadding(sidebar, 10, 10, 10, 10)
+        addListLayout(sidebar, 6)
+
+        local divider = newInstance("Frame", {
+            Position = UDim2.new(0, 172, 0, 56),
+            Size = UDim2.new(0, 1, 1, -56),
+            BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+            BackgroundTransparency = 0.94,
+            BorderSizePixel = 0,
+            ZIndex = 32,
+        }, frame)
+
+        local content = newInstance("Frame", {
+            Name = "Content",
+            Position = UDim2.new(0, 173, 0, 56),
+            Size = UDim2.new(1, -173, 1, -56),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            ZIndex = 31,
+        }, frame)
+
+        local floating = newInstance("Frame", {
+            Name = "LouisMenuButton",
+            AnchorPoint = Vector2.new(0, 1),
+            Position = UDim2.new(0, 16, 1, -16),
+            Size = UDim2.new(0, 96, 0, 42),
+            BackgroundColor3 = Theme.Accent,
+            BorderSizePixel = 0,
+            ClipsDescendants = true,
+            Visible = false,
+            ZIndex = 45,
+        }, gui)
+        addCorner(floating, 14)
+        addStroke(floating, Theme.Accent2, 0.35, 1)
+        addGradient(floating, Theme.Accent, Theme.Accent2, 0)
+
+        local floatingLabel = makeLabel(floating, "L  MENU", 13, Enum.Font.GothamBold, Color3.fromRGB(255, 255, 255), Enum.TextXAlignment.Center)
+        floatingLabel.Size = UDim2.new(1, 0, 1, 0)
+        floatingLabel.ZIndex = 46
+
+        local floatingOverlay = addOverlayButton(floating)
+        floatingOverlay.ZIndex = 47
+
+        local window = {
+            Title = title,
+            Subtitle = subtitle,
+            Frame = frame,
+            Sidebar = sidebar,
+            Content = content,
+            FloatingButton = floating,
+            _tabs = {},
+            _selectedTab = nil,
+            _visible = true,
+            _dragLocked = false,
+            _toggleKey = nil,
+            _toggleConnection = nil,
+            _floatingSuppressClick = false,
+        }
+        setmetatable(window, { __index = WindowMethods })
+        self._window = window
+
+        local function layoutWindow()
+            local currentViewport = getViewportSize()
+            local width = clamp(currentViewport.X - 20, 320, 700)
+            local height = clamp(currentViewport.Y - 20, 340, 480)
+            if currentViewport.X < 340 then
+                width = math.max(280, currentViewport.X - 12)
+            end
+            if currentViewport.Y < 360 then
+                height = math.max(280, currentViewport.Y - 12)
+            end
+
+            frame.Size = UDim2.new(0, width, 0, height)
+
+            local compact = width < 560
+            local sidebarWidth = compact and 64 or 172
+            sidebar.Size = UDim2.new(0, sidebarWidth, 1, -56)
+            divider.Position = UDim2.new(0, sidebarWidth, 0, 56)
+            content.Position = UDim2.new(0, sidebarWidth + 1, 0, 56)
+            content.Size = UDim2.new(1, -(sidebarWidth + 1), 1, -56)
+
+            for _, tab in ipairs(window._tabs) do
+                if compact then
+                    tab._iconLabel.Position = UDim2.new(0, 0, 0, 2)
+                    tab._iconLabel.Size = UDim2.new(1, 0, 0, 24)
+                    tab._iconLabel.TextSize = 16
+                    tab._nameLabel.Position = UDim2.new(0, 2, 0, 27)
+                    tab._nameLabel.Size = UDim2.new(1, -4, 0, 16)
+                    tab._nameLabel.Text = tab.ShortName
+                    tab._nameLabel.TextSize = 8
+                    tab._nameLabel.TextXAlignment = Enum.TextXAlignment.Center
+                else
+                    tab._iconLabel.Position = UDim2.new(0, 8, 0, 0)
+                    tab._iconLabel.Size = UDim2.new(0, 28, 1, 0)
+                    tab._iconLabel.TextSize = 16
+                    tab._nameLabel.Position = UDim2.new(0, 40, 0, 0)
+                    tab._nameLabel.Size = UDim2.new(1, -48, 1, 0)
+                    tab._nameLabel.Text = tab.Name
+                    tab._nameLabel.TextSize = 13
+                    tab._nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+                end
+            end
+
+            local center = frame.AbsolutePosition + frame.AbsoluteSize / 2
+            if center.X > 0 and center.Y > 0 then
+                local clampedX = clamp(center.X, 40, math.max(40, currentViewport.X - 40))
+                local clampedY = clamp(center.Y, 28, math.max(28, currentViewport.Y - 28))
+                frame.Position = UDim2.new(0, clampedX, 0, clampedY)
+            end
+        end
+
+        window._layout = layoutWindow
+        layoutWindow()
+
+        local camera = workspace.CurrentCamera
+        if camera then
+            connect(camera:GetPropertyChangedSignal("ViewportSize"), layoutWindow)
+        end
+
+        connect(topbar.InputBegan, function(input)
+            if window._dragLocked then
+                return
+            end
+            if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
+                return
+            end
+            -- Do not start dragging from the minimize button area.
+            if input.Position.X > frame.AbsolutePosition.X + frame.AbsoluteSize.X - 56 then
+                return
+            end
+
+            local startInput = input.Position
+            local startCenter = frame.AbsolutePosition + frame.AbsoluteSize / 2
+            beginDrag(input, function(currentInput)
+                local delta = currentInput.Position - startInput
+                local currentViewport = getViewportSize()
+                local centerX = clamp(startCenter.X + delta.X, 40, math.max(40, currentViewport.X - 40))
+                local centerY = clamp(startCenter.Y + delta.Y, 28, math.max(28, currentViewport.Y - 28))
+                frame.Position = UDim2.new(0, centerX, 0, centerY)
+            end)
+        end)
+
+        connect(minimize.Activated, function()
+            window:SetVisible(false)
+        end)
+
+        makeFrameDraggable(floating, floatingOverlay, function()
+            return false
+        end, function(dragging)
+            window._floatingSuppressClick = dragging
+        end)
+
+        connect(floatingOverlay.Activated, function()
+            if window._floatingSuppressClick then
+                window._floatingSuppressClick = false
+                return
+            end
+            window:SetVisible(true)
+        end)
+
+        return window
+    end
+end
+
+-- ========================================================
+-- [[ 2. LOGIC + MENU ]]
+-- ========================================================
+-- UPVALUE CACHING FOR MAXIMUM PERFORMANCE UNDER OBFUSCATION
+local Vector3_new = Vector3.new
+local CFrame_new = CFrame.new
+local CFrame_Angles = CFrame.Angles
+local CFrame_lookAt = CFrame.lookAt or function(p, t) return CFrame.new(p, t) end
+local math_rad = math.rad
+local math_random = math.random
+local math_clamp = math.clamp
+local math_huge = math.huge
+local tick = tick
+local ipairs = ipairs
+local pairs = pairs
+local tonumber = tonumber
+local pcall = pcall
+local task_wait = task.wait
+local task_spawn = task.spawn
+local task_defer = task.defer
+
+-- Macro definition for local compatibility before obfuscation
+local LPH_NO_VIRTUALIZE = LPH_NO_VIRTUALIZE or function(f) return f end
+
+-- Safe fallback to prevent runtime crashes on slider updates
+local function updateSliderLabelSafe(val) end
+
+
+-- 2. SETUP MAIN ROBLOX SERVICES
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+local Lighting = game:GetService("Lighting")
+local TweenService = game:GetService("TweenService")
+local Stats = game:GetService("Stats")
+local Camera = workspace.CurrentCamera
+local Mouse = LocalPlayer:GetMouse()
+
+-- ========================================================
+-- [[ GITHUB RAW COORDINATES CONFIGURATION ]]
+-- ========================================================
+-- Base URL configured to point directly to your gamerlatahzan-design GitHub repository
+local BaseUrl = "https://raw.githubusercontent.com/gamerlatahzan-design/CFRAMELUAHUB/refs/heads/main/"
+
+-- Safe mapped database for path IDs, displays, and encoding to prevent space crashes in UI Library
+local FlingPaths = {
+    {id = "FlingLeft",     display = "Fling Left",      file = "LouisPath_fling%20left.lua"},
+    {id = "FlingLeft2",    display = "Fling Left 2",    file = "LouisPath_fling%20left%202.lua"},
+    {id = "FlingLeft3",    display = "Fling Left 3",    file = "LouisPath_fling%20left%203.lua"},
+    {id = "FlingLeft4",    display = "Fling Left 4",    file = "LouisPath_fling%20left%204.lua"},
+    {id = "FlingLeftBack", display = "Fling Left Back", file = "LouisPath_fling%20left%20back%20.lua"},
+    {id = "FlingRight",    display = "Fling Right",     file = "LouisPath_fling%20right.lua"},
+    {id = "FlingRight1",   display = "Fling Right 1",   file = "LouisPath_fling%20right%201.lua"},
+    {id = "FlingRight2",   display = "Fling Right 2",   file = "LouisPath_fling%20right%202.lua"},
+    {id = "FlingRight3",   display = "Fling Right 3",   file = "LouisPath_fling%20right%203.lua"},
+    {id = "FlingRightBack1", display = "Fling Right Back 1", file = "LouisPath_fling%20right%20back%201.lua"},
+    {id = "FlingRightBack2", display = "Fling Right Back 2", file = "LouisPath_fling%20right%20back%202.lua"},
+    {id = "FlingRightBack3", display = "Fling Right Back 3", file = "LouisPath_fling%20right%20back%203.lua"}
+}
+
+local PathButtons = {} -- Stores dynamically generated external floating button instances
+local ExternalButtonStates = {} -- Tracks manual visibility selection states of each path button
+_G.CustomPathsEnabled = false
+_G.FlingSpeedMultiplier = 5.0 -- Default speed configured to 5.0x
+
+-- DYNAMIC CFRAME PATH PLAYER
+local function playPath(pathId, pathData)
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    
+    for _, point in ipairs(pathData) do
+        -- Instant termination check if custom paths are toggled Off or if individual button is disabled
+        if not _G.CustomPathsEnabled or not ExternalButtonStates[pathId] then 
+            break 
+        end
+        
+        if not hrp or not hrp.Parent then break end
+        if point.cf then
+            pcall(function()
+                hrp.CFrame = CFrame.new(table.unpack(point.cf))
+            end)
+        end
+        
+        -- Applies playback speed multiplier directly to the recorded delta time
+        local speedMult = _G.FlingSpeedMultiplier or 5.0
+        task_wait((point.dt or 0.016) / speedMult) 
+    end
+end
+
+-- REAL-TIME DOWNLOADER & SCRIPT REPLICATION RUNNER
+local function triggerPath(pathInfo)
+    local url = BaseUrl .. pathInfo.file
+
+    -- Trigger execution notification
+    Library:Notify("Fling Active", "Executing: " .. pathInfo.display:upper(), 1.5)
+
+    -- Process download coordinates from GitHub raw and execute path once
+    task_spawn(function()
+        local success, result = pcall(function()
+            return game:HttpGet(url)
+        end)
+
+        if success and result then
+            local successLoad, pathTable = pcall(function()
+                return loadstring(result)()
+            end)
+
+            if successLoad and type(pathTable) == "table" then
+                playPath(pathInfo.id, pathTable)
+            else
+                Library:Notify("Error", "Failed to process coordinate structure for: " .. pathInfo.display, 2.5)
+            end
+        else
+            Library:Notify("Error", "Failed to download " .. pathInfo.display .. " from GitHub.", 2.5)
+        end
+    end)
+end
+
+
+-- ========================================================
+-- [[ DYNAMIC AUTO-SAVE & AUTO-LOAD CONFIGURATION SYSTEM ]]
+-- ========================================================
+local HttpService = game:GetService("HttpService")
+local ConfigFile = "LouisHub_TBD_Premium_Config.json"
+local Config = {}
+
+-- Config defaults for the Premium version
+local Defaults = {
+    FollowEnabled = false,
+    PredictEnabled = false,
+    AutoWalkEnabled = false,
+    AutoWalkRetreatSpeed = 22,
+    FollowTypeMode = "Follow + Retreat",
+    AutoPassEnabled = false,
+    PassTargetMode = "Without Bomb",
+    PassMaxDistance = 100,
+    PassExternalVisible = false,
+    RangeChaseEnabled = false,
+    RangeChaseValue = 30,
+    FlickEnabled = false,
+    FlickStrength = 45,
+    FlickTargetMode = "Camera Only", -- Options: Camera Only, Character Only, Both
+    CharFlickStrength = 45,          -- Slider for Character Flick
+    AutoHoldEnabled = false,
+    LocalHitboxEnabled = true,
+    HitboxVisualEnabled = true,
+    LocalHitboxSize = 2.0,
+    HitboxTeleportDelay = 4,
+    HitboxShape = "Cylinder",
+
+    -- Full Body Visual Clone Hitbox Defaults
+    VisualHitboxEnabled = false,
+    VisualHitboxRangeEnabled = false,
+    VisualHitboxRangeDistance = 30,
+    VisualHitboxRangeShape = "Cylinder",
+    VisualHitboxHideRangeVisual = false,
+    HeadHitboxSize = 5,
+    TorsoHitboxSize = 5,
+    ArmsHitboxSize = 5,
+    LegsHitboxSize = 5,
+
+    TPWalkEnabled = false,
+    TPWalkSpeed = 16,
+    CamlockEnabled = false,
+    CamlockActive = false,
+    DesyncImmunityEnabled = false,
+    DesyncImmunityActive = false,
+    DesyncVisualEnabled = false,
+    TripEnabled = false,
+    FreezeEnabled = false,
+    InfJumpEnabled = false,
+    MaxJumpCount = 5,
+    WH_Distance = 2.5,
+    WallhopEnabled = false,
+    WallhopActive = false,
+    WallhopMode = "Manual",
+    WallhopType = "Normal",
+    WallhopDetectionMode = "Raycast Only", -- Options: Raycast Only, Bounding Box, Hybrid
+    WallhopFlickMode = "Default",          -- Options: Default, Front-to-Back Flick, Back-to-Front Flick
+    WallhopStudEnabled = true,             -- Stud / Raycast detection toggle
+    FOVEnabled = false,
+    FOVValue = 70,
+    ResolutionEnabled = false,
+    ResolutionValue = 10,
+    
+    -- Target hijacking configurations
+    HijackEnabled = true,
+    HijackDistance = 7,
+    
+    -- Player ESP configurations
+    ESPEnabled = false,
+    
+    -- Custom Keybind Defaults (Stored as Strings)
+    Keybind_UIToggle = "RightControl",
+    Keybind_FollowToggle = "None",
+    Keybind_AutoWalkToggle = "None",
+    Keybind_AutoPassToggle = "None",
+    Keybind_RangeChaseToggle = "None",
+    Keybind_FlickToggle = "None",
+    Keybind_AutoHoldToggle = "None",
+    Keybind_TripToggle = "None",
+    Keybind_FreezeToggle = "None",
+    Keybind_InfJumpToggle = "None",
+    Keybind_WallhopToggle = "None",
+    Keybind_HitboxToggle = "None",
+    Keybind_CrosshairToggle = "None",
+    Keybind_CamlockToggle = "None",
+    Keybind_TPWalkToggle = "None",
+    Keybind_DesyncImmunityToggle = "None"
+}
+
+local function LoadConfig()
+    if isfile and isfile(ConfigFile) then
+        local success, decoded = pcall(function()
+            return HttpService:JSONDecode(readfile(ConfigFile))
+        end)
+        if success and type(decoded) == "table" then
+            Config = decoded
+        else
+            Config = {}
+        end
+    else
+        Config = {}
+    end
+    -- Fill missing settings with default variables
+    for k, v in pairs(Defaults) do
+        if Config[k] == nil then
+            Config[k] = v
+        end
+    end
+    -- Dynamically register custom path keybind defaults if missing in the JSON file
+    for _, pathInfo in ipairs(FlingPaths) do
+        local key = "Keybind_" .. pathInfo.id
+        if Config[key] == nil then
+            Config[key] = "None"
+        end
+    end
+end
+
+local function SaveConfig()
+    if writefile then
+        pcall(function()
+            writefile(ConfigFile, HttpService:JSONEncode(Config))
+        end)
+    end
+end
+
+-- Execute load configuration on instantiation
+LoadConfig()
+
+-- Synchronize internal global states with config files
+_G.FollowEnabled = Config.FollowEnabled
+_G.FollowActive = Config.FollowEnabled 
+_G.PredictEnabled = Config.PredictEnabled 
+_G.HJEnabled = false 
+_G.FlickEnabled = Config.FlickEnabled 
+_G.FlickActive = Config.FlickEnabled
+_G.FlickStrength = Config.FlickStrength
+_G.FlickTargetMode = Config.FlickTargetMode 
+_G.CharFlickStrength = Config.CharFlickStrength 
+_G.WallHopDist = Config.WH_Distance 
+_G.WallhopEnabled = Config.WallhopEnabled
+_G.WallhopActive = Config.WallhopActive
+_G.WallhopMode = Config.WallhopMode
+_G.WallhopType = Config.WallhopType
+_G.WallhopDetectionMode = Config.WallhopDetectionMode 
+_G.WallhopFlickMode = Config.WallhopFlickMode 
+_G.WallhopStudEnabled = Config.WallhopStudEnabled
+_G.PotatoEnabled = false
+
+_G.FOVEnabled = Config.FOVEnabled
+_G.FOVValue = Config.FOVValue
+_G.FreezeEnabled = Config.FreezeEnabled
+
+-- Target hijacking configuration
+_G.HijackEnabled = Config.HijackEnabled
+_G.HijackDistance = Config.HijackDistance
+
+-- Player ESP configuration
+_G.ESPEnabled = Config.ESPEnabled
+
+-- INFINITE JUMP STATE
+_G.InfJumpEnabled = Config.InfJumpEnabled
+_G.MaxJumpCount = Config.MaxJumpCount
+_G.CurrentJumpCount = 0
+
+-- AUTO HOLD BOMB STATE
+_G.AutoHoldEnabled = Config.AutoHoldEnabled
+_G.AutoHoldActive = Config.AutoHoldEnabled
+
+-- SCREEN RESOLUTION (STRETCH RES) STATE
+_G.ResolutionEnabled = Config.ResolutionEnabled
+_G.ResolutionValue = Config.ResolutionValue / 10
+
+-- GLOBAL SIZE VALUES
+_G.UIScaleValue = 100
+_G.ExtScaleValue = 100
+
+-- NEW AUTO WALK FEATURE
+_G.AutoWalkEnabled = Config.AutoWalkEnabled
+_G.AutoWalkActive = Config.AutoWalkEnabled
+_G.AutoWalkRetreatSpeed = Config.AutoWalkRetreatSpeed
+
+-- NEW AUTO & MANUAL PASS BOMB FEATURE
+_G.AutoPassEnabled = Config.AutoPassEnabled
+_G.PassTargetMode = Config.PassTargetMode 
+_G.PassMaxDistance = Config.PassMaxDistance 
+_G.PassExternalVisible = Config.PassExternalVisible 
+
+-- ========================================================
+-- [[ INTEGRATED NEW FEATURES STATE GLOBALS ]]
+-- ========================================================
+_G.RangeChaseEnabled = Config.RangeChaseEnabled
+_G.RangeChaseValue = Config.RangeChaseValue
+_G.TripEnabled = Config.TripEnabled
+
+-- FOLLOW & RETREAT MODE SELECTION
+_G.FollowTypeMode = Config.FollowTypeMode 
+
+-- LOCAL LIMBS HITBOX EXPANDER STATE (OPPONENTS TARGET)
+_G.LocalHitboxEnabled = Config.LocalHitboxEnabled 
+_G.HitboxVisualEnabled = Config.HitboxVisualEnabled 
+_G.LocalHitboxSize = Config.LocalHitboxSize
+_G.HitboxTeleportDelay = Config.HitboxTeleportDelay / 1000 
+_G.HitboxShape = Config.HitboxShape
+
+-- FULL BODY VISUAL CLONE HITBOX STATE
+_G.VisualHitboxEnabled = Config.VisualHitboxEnabled
+_G.VisualHitboxRangeEnabled = Config.VisualHitboxRangeEnabled
+_G.VisualHitboxRangeDistance = Config.VisualHitboxRangeDistance
+_G.VisualHitboxRangeShape = Config.VisualHitboxRangeShape
+_G.VisualHitboxHideRangeVisual = Config.VisualHitboxHideRangeVisual
+_G.HeadHitboxSize = Config.HeadHitboxSize
+_G.TorsoHitboxSize = Config.TorsoHitboxSize
+_G.ArmsHitboxSize = Config.ArmsHitboxSize
+_G.LegsHitboxSize = Config.LegsHitboxSize
+
+-- CORE WALK VALUES
+_G.TPWalkEnabled = Config.TPWalkEnabled
+_G.TPWalkSpeed = Config.TPWalkSpeed
+
+-- CAMLOCK STATE
+_G.CamlockEnabled = Config.CamlockEnabled
+_G.CamlockActive = Config.CamlockActive
+
+-- DESYNC IMMUNITY & GHOST VISUAL STATE
+_G.DesyncImmunityEnabled = Config.DesyncImmunityEnabled
+_G.DesyncImmunityActive = Config.DesyncImmunityActive
+_G.DesyncVisualEnabled = Config.DesyncVisualEnabled
+
+local CFrameHistory = {}
+local GhostModel = nil
+local LocalHitboxPart = nil
+local VisualRangeVisualPart = nil
+local isHeadlessActive = false
+local isKorbloxActive = false
+local RangeVisualPart = nil
+
+-- State Internal TBD
+local faceSpeed = 0.18
+local lockedTarget = nil 
+local lastHadBomb = false
+local retreatTimer = 0
+local autoWalkRetreatTimer = 0
+local targetMemory = 0 
+local bombTimer = 0 
+local isLocked = false
+local canWallJump = true
+local jumpDebounce = false
+local isTweening = false
+local lastWallHopTime = 0
+local lastShouldFollow = false
+
+-- Performance Throttling & Caching Variables
+local lastRaycastCheck = 0
+local lastTargetSearch = 0
+local raycastInterval = 0.1
+local searchInterval = 0.25
+local isVisibleCached = false
+local lastAutoWalkRaycast = 0
+local currentMoveDir = Vector3_new(0, 0, 0)
+
+-- Camera Rotation Cache
+local isSticking = false
+local previewContainers = {} 
+
+-- ========================================================
+-- [[ CUSTOM GLOBAL KEYBIND CONFIGURATION SYSTEM ]]
+-- ========================================================
+local Keybinds = {}
+
+local function GetKeyCode(str)
+    local success, result = pcall(function()
+        return Enum.KeyCode[str]
+    end)
+    if success and result then
+        return result
+    end
+    return Enum.KeyCode.None
+end
+
+Keybinds.UIToggle = GetKeyCode(Config.Keybind_UIToggle)
+Keybinds.FollowToggle = GetKeyCode(Config.Keybind_FollowToggle)
+Keybinds.AutoWalkToggle = GetKeyCode(Config.Keybind_AutoWalkToggle)
+Keybinds.AutoPassToggle = GetKeyCode(Config.Keybind_AutoPassToggle)
+Keybinds.RangeChaseToggle = GetKeyCode(Config.Keybind_RangeChaseToggle)
+Keybinds.FlickToggle = GetKeyCode(Config.Keybind_FlickToggle)
+Keybinds.AutoHoldToggle = GetKeyCode(Config.Keybind_AutoHoldToggle)
+Keybinds.TripToggle = GetKeyCode(Config.Keybind_TripToggle)
+Keybinds.FreezeToggle = GetKeyCode(Config.Keybind_FreezeToggle)
+Keybinds.InfJumpToggle = GetKeyCode(Config.Keybind_InfJumpToggle)
+Keybinds.WallhopToggle = GetKeyCode(Config.Keybind_WallhopToggle)
+Keybinds.HitboxToggle = GetKeyCode(Config.Keybind_HitboxToggle)
+Keybinds.CrosshairToggle = GetKeyCode(Config.Keybind_CrosshairToggle)
+Keybinds.CamlockToggle = GetKeyCode(Config.Keybind_CamlockToggle)
+Keybinds.TPWalkToggle = GetKeyCode(Config.Keybind_TPWalkToggle)
+Keybinds.DesyncImmunityToggle = GetKeyCode(Config.Keybind_DesyncImmunityToggle)
+
+-- Register dynamic custom path keybinds on script startup
+for _, pathInfo in ipairs(FlingPaths) do
+    local savedVal = Config["Keybind_" .. pathInfo.id] or "None"
+    Keybinds[pathInfo.id] = GetKeyCode(savedVal)
+end
+
+-- ========================================================
+-- [[ DYNAMIC CUSTOM CROSSHAIR STATE & PRESETS ]]
+-- ========================================================
+_G.CrosshairSettings = {
+    Enabled = false,
+    Style = "Cross",
+    Size = 10,
+    Gap = 5,
+    Thickness = 1.5,
+    Color = Color3.fromRGB(0, 255, 150),
+    Rainbow = false,
+    ImageId = "6877713475",
+    Rotation = 0,
+    AutoSpin = false,
+    SpinSpeed = 50,
+    OnlyShiftLock = false,
+    HideDefaultCursor = true
+}
+_G.CrosshairLoaded = false
+
+local PresetNames = {
+    "Preset 1 (ID: 6877713475)", "Preset 2 (ID: 11767039030)", "Preset 3 (ID: 11763581182)",
+    "Preset 4 (ID: 11816181606)", "Preset 5 (ID: 11816262829)", "Preset 6 (ID: 11894211724)",
+    "Preset 7 (ID: 11903012166)", "Preset 8 (ID: 12308297405)", "Preset 9 (ID: 13515759440)",
+    "Preset 10 (ID: 13561401101)", "Preset 11 (ID: 13413721933)", "Preset 12 (ID: 12952422567)",
+    "Preset 13 (ID: 12789524132)", "Preset 14 (ID: 12681078223)", "Preset 15 (ID: 12403457353)",
+    "Preset 16 (ID: 17665878559)", "Preset 17 (ID: 11863480747)", "Preset 18 (ID: 11958213641)",
+    "Preset 19 (ID: 17117394116)", "Preset 20 (ID: 10879103438)", "Preset 21 (ID: 12099552082)",
+    "Preset 22 (ID: 12645685438)", "Preset 23 (ID: 13187494895)", "Preset 24 (ID: 14165283181)",
+    "Preset 25 (ID: 14196151488)", "Preset 26 (ID: 14175340156)", "Preset 27 (ID: 15064835974)",
+    "Preset 28 (ID: 11717828334)", "Preset 29 (ID: 11770890261)", "Preset 30 (ID: 12436450999)",
+    "Preset 31 (ID: 14828905230)", "Preset 32 (ID: 5112357171)", "Preset 33 (ID: 8351520948)",
+    "Preset 34 (ID: 12294092863)", "Preset 35 (ID: 11746881057)", "Preset 36 (ID: 11756692092)",
+    "Preset 37 (ID: 11763243469)", "Preset 38 (ID: 12077205402)", "Preset 39 (ID: 12146988029)",
+    "Preset 40 (ID: 2366671460)", "Preset 41 (ID: 11915618919)", "Preset 42 (ID: 10164277641)",
+    "Preset 43 (ID: 4818758746)", "Preset 44 (ID: 11720549778)", "Preset 45 (ID: 15963047794)",
+    "Preset 46 (ID: 13413667445)", "Preset 47 (ID: 12323570810)", "Preset 48 (6877713475)",
+    "Preset 49 (9126971642)", "Preset 50 (6848903054)"
+}
+
+local CrosshairColorPresets = {
+    ["Green (Neon)"] = Color3.fromRGB(0, 255, 150),
+    ["Red"] = Color3.fromRGB(255, 75, 75),
+    ["Blue"] = Color3.fromRGB(0, 150, 255),
+    ["White"] = Color3.fromRGB(255, 255, 255),
+    ["Yellow"] = Color3.fromRGB(255, 220, 0),
+    ["Cyan"] = Color3.fromRGB(0, 255, 255),
+    ["Pink"] = Color3.fromRGB(255, 100, 200)
+}
+
+local function GetCleanImageId(id)
+    local str = tostring(id)
+    local found = str:match("ID:%s*(%d+)")
+    if found then
+        return found
+    end
+    return str:gsub("%D", "")
+end
+
+-- [[ FORWARD DECLARATIONS ]]
+local triggerManualPass
+local applyFreeze
+local stopFreeze
+local startFreeze
+local isFreezing = false
+local updatePlayersHitboxes
+local cleanHitboxes
+local WallhopMainToggle, WallhopModeDropdown, WallhopTypeDropdown, FollowToggle
+local updateWallhopButtonsSync
+local TabPremium
+local ToggleFeature = nil
+
+-- ========================================================================
+-- [[ REGISTER & SCALE EXTERNAL UTILITY BUTTONS ENGINE ]]
+-- ========================================================================
+local ExternalButtonsList = {}
+
+local function RegisterExternalButton(btnWrapper)
+    table.insert(ExternalButtonsList, btnWrapper)
+end
+
+local function SetButtonSize(btnWrapper, scaleValue)
+    pcall(function()
+        if type(btnWrapper) == "table" then
+            if btnWrapper.SetSize then
+                btnWrapper:SetSize(44 * scaleValue)
+            elseif typeof(btnWrapper.Instance) == "Instance" then
+                btnWrapper.Instance.Size = UDim2.new(0, 44 * scaleValue, 0, 44 * scaleValue)
+            end
+        elseif typeof(btnWrapper) == "Instance" and btnWrapper:IsA("GuiObject") then
+            btnWrapper.Size = UDim2.new(0, 44 * scaleValue, 0, 44 * scaleValue)
+        end
+    end)
+end
+
+local function SetButtonDragLock(btnWrapper, locked)
+    pcall(function()
+        if type(btnWrapper) == "table" and btnWrapper.SetDragLock then
+            btnWrapper:SetDragLock(locked)
+        end
+    end)
+end
+
+local function UpdateAllButtonsDragLock(locked)
+    for _, btn in ipairs(ExternalButtonsList) do
+        SetButtonDragLock(btn, locked)
+    end
+end
+
+local function UpdateAllButtonsSize(scaleValue)
+    for _, btn in ipairs(ExternalButtonsList) do
+        SetButtonSize(btn, scaleValue)
+    end
+end
+
+local function SafeSetVisible(btn, visible)
+    if btn and type(btn) == "table" and btn.SetVisible then
+        pcall(function() btn:SetVisible(visible) end)
+    end
+end
+
+local function SafeSetText(btn, text)
+    if btn and type(btn) == "table" and btn.SetText then
+        pcall(function() btn:SetText(text) end)
+    end
+end
+
+-- ========================================================
+-- [[ DYNAMIC CUSTOM PATHS GENERATOR ]]
+-- ========================================================
+local function setupPathButtons()
+    -- Dynamically toggle button visibility based on master toggle and individual selections
+    for _, pathInfo in ipairs(FlingPaths) do
+        local extBtn = PathButtons[pathInfo.id]
+        if extBtn then
+            if _G.CustomPathsEnabled then
+                local isVisible = ExternalButtonStates[pathInfo.id] or false
+                SafeSetVisible(extBtn, isVisible)
+            else
+                SafeSetVisible(extBtn, false)
+            end
+        end
+    end
+end
+
+-- ========================================================
+-- [[ RE-EXECUTION CLEANUP SYSTEM ]]
+-- ========================================================
+if _G.LouisConnections then
+    for _, conn in pairs(_G.LouisConnections) do
+        if conn then pcall(function() conn:Disconnect() end) end
+    end
+end
+_G.LouisConnections = {}
+
+local function SafeConnect(signal, callback)
+    local conn = signal:Connect(callback)
+    table.insert(_G.LouisConnections, conn)
+    return conn
+end
+
+if _G.LouisDrawings then
+    for _, drawing in pairs(_G.LouisDrawings) do
+        pcall(function() drawing:Remove() end)
+    end
+end
+_G.LouisDrawings = {}
+
+pcall(function()
+    local successHui, hui = pcall(function() return gethui and gethui() end)
+    local parent = (successHui and hui) or game:GetService("CoreGui")
+    
+    local oldCross = parent:FindFirstChild("LouisHub_FREE_Crosshair")
+    if oldCross then oldCross:Destroy() end
+    local oldCrossPrem = parent:FindFirstChild("LouisHub_Premium_Crosshair")
+    if oldCrossPrem then oldCrossPrem:Destroy() end
+end)
+
+pcall(function()
+    local oldVisual = workspace:FindFirstChild("LouisHub_RangeVisual")
+    if oldVisual then oldVisual:Destroy() end
+end)
+
+pcall(function()
+    local successHui, hui = pcall(function() return gethui and gethui() end)
+    local parent = (successHui and hui) or game:GetService("CoreGui")
+    
+    local oldHUD = parent:FindFirstChild("LouisHub_FPS_Ping_HUD")
+    if oldHUD then oldHUD:Destroy() end
+end)
+
+pcall(function()
+    local oldLocalVisual = workspace:FindFirstChild("LocalHitboxVisual")
+    if oldLocalVisual then oldLocalVisual:Destroy() end
+end)
+
+pcall(function()
+    local oldVisualRange = workspace:FindFirstChild("LouisHub_VisualHitboxRangePart")
+    if oldVisualRange then oldVisualRange:Destroy() end
+end)
+
+pcall(function()
+    local oldGhost = workspace:FindFirstChild("DesyncGhost")
+    if oldGhost then oldGhost:Destroy() end
+end)
+
+pcall(function()
+    local oldClonesFolder = workspace:FindFirstChild("VisualHitboxClones")
+    if oldClonesFolder then oldClonesFolder:Destroy() end
+end)
+
+-- Remove old ESP highlights
+for _, p in ipairs(Players:GetPlayers()) do
+    if p.Character then
+        local esp = p.Character:FindFirstChild("LouisESP")
+        if esp then pcall(function() esp:Destroy() end) end
+    end
+end
+
+-- ========================================================
+-- [[ TBD GRAPHICS & CORE HELPER FUNCTIONS ]]
+-- ========================================================
+local function ApplyPotato()
+    pcall(function()
+        Lighting.GlobalShadows = false
+        Lighting.FogEnd = 250
+        Lighting.Brightness = 2
+        local s = settings()
+        s.Rendering.QualityLevel = 1
+        s.Physics.AllowSleep = true
+    end)
+    task_defer(function()
+        local function Clean(v)
+            if not v:IsA("BasePart") and not v:IsA("MeshPart") then 
+                if v:IsA("Decal") or v:IsA("Texture") or v:IsA("Light") then v:Destroy()
+                elseif v:IsA("ParticleEmitter") or v:IsA("Trail") then v.Enabled = false end
+                return 
+            end
+            v.Material = Enum.Material.SmoothPlastic
+            v.CastShadow = false
+            v.Reflectance = 0
+            if v:IsA("MeshPart") then v.TextureID = "" end
+        end
+        local descendants = workspace:GetDescendants()
+        for i, v in ipairs(descendants) do 
+            pcall(Clean, v) 
+            if i % 200 == 0 then 
+                task_wait()
+            end
+        end
+    end)
+end
+
+-- ADVANCED BOMB CHECKER (STRICT BOMB TOOL & MODEL DETECTION - NO ACC_COSMETIC CLASH)
+local function hasBomb(p) 
+    if not p or not p.Character then return false end
+    local char = p.Character
+    
+    local bomb = char:FindFirstChild("Bomb")
+    if bomb and (bomb:IsA("Tool") or bomb:IsA("Model")) then
+        return true
+    end
+    
+    local backpack = p:FindFirstChildOfClass("Backpack")
+    if backpack and backpack:FindFirstChild("Bomb") then
+        return true
+    end
+    
+    return false
+end
+
+-- HIGH-PERFORMANCE TIMER SCANNER
+local cachedBombLabel = nil
+local lastBombLabelCheck = 0
+local function getBombTime()
+    local now = tick()
+    if cachedBombLabel and cachedBombLabel.Parent and cachedBombLabel.Visible then
+        local cleanTxt = cachedBombLabel.Text:match("[%d%.]+")
+        if cleanTxt then
+            local num = tonumber(cleanTxt)
+            if num and num > 0 and num <= 30 then
+                return num
+            end
+        end
+    else
+        cachedBombLabel = nil
+    end
+    
+    if now - lastBombLabelCheck >= 0.5 then
+        lastBombLabelCheck = now
+        
+        -- Priority Direct Check: Check character for BillboardGuis on the bomb
+        local char = LocalPlayer.Character
+        if char then
+            local bomb = char:FindFirstChild("Bomb")
+            if bomb then
+                local billboard = bomb:FindFirstChildOfClass("BillboardGui")
+                local label = billboard and billboard:FindFirstChildOfClass("TextLabel")
+                if label then
+                    cachedBombLabel = label
+                    local num = tonumber(label.Text:match("[%d%.]+"))
+                    if num then return num end
+                end
+            end
+        end
+        
+        -- Secondary Direct Check: Shallow-scan active screen elements in PlayerGui
+        local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+        if playerGui then
+            for _, gui in ipairs(playerGui:GetChildren()) do
+                if gui:IsA("ScreenGui") and gui.Enabled then
+                    for _, obj in ipairs(gui:GetChildren()) do
+                        if obj:IsA("TextLabel") and obj.Visible then
+                            local num = tonumber(obj.Text:match("[%d%.]+"))
+                            if num and num > 0 and num <= 30 then
+                                cachedBombLabel = obj
+                                return num
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function isAlive(p) 
+    return p and p.Character and p.Character:FindFirstChild("Humanoid") and p.Character.Humanoid.Health > 0 and p.Character:FindFirstChild("HumanoidRootPart") 
+end
+
+local function isTeammate(p)
+    if not p or not p.Character then return false end
+    if p.Team ~= nil and p.Team == LocalPlayer.Team then return true end
+    local success, isTeam = pcall(function()
+        for _, v in pairs(p.Character:GetDescendants()) do 
+            if v:IsA("Highlight") and (v.FillColor.G > 0.5 or v.OutlineColor.G > 0.5) then return true end 
+        end
+        return false
+    end)
+    if success then return isTeam else return false end
+end
+
+-- TARGET VALIDATION FILTER WITH BOMB RULES
+local function isValidTarget(p, amIHolder)
+    if not p or p == LocalPlayer or not isAlive(p) or isTeammate(p) then 
+        return false 
+    end
+    -- If we carry the bomb, do not lock onto targets that also carry the bomb
+    if amIHolder and hasBomb(p) then 
+        return false 
+    end
+    return true
+end
+
+-- SAFE CHARACTER TO TOUCH BOUNDARY MODIFIER
+local function setCharacterCanTouch(state)
+    local char = LocalPlayer.Character
+    if char then
+        for _, part in ipairs(char:GetDescendants()) do
+            if part:IsA("BasePart") then
+                part.CanTouch = state
+            end
+        end
+    end
+end
+
+local function canSeePlayerSticky(p)
+    if not p.Character or not LocalPlayer.Character or not LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then return false end
+    local char = p.Character; local origin = LocalPlayer.Character.HumanoidRootPart.Position
+    local params = RaycastParams.new(); params.FilterDescendantsInstances = {LocalPlayer.Character, Camera}
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    local partsToCheck = {"Head", "HumanoidRootPart"}
+    for _, partName in ipairs(partsToCheck) do
+        local part = char:FindFirstChild(partName)
+        if part then
+            local direction = part.Position - origin
+            local success, r = pcall(function() return Workspace:Raycast(origin, direction, params) end)
+            if success and (not r or r.Instance:IsDescendantOf(char)) then return true end
+        end
+    end
+    return false
+end
+
+-- WALLHOP DETAILED DETECTION (BOUNDING BOX)
+local function checkBoundingBoxDetection(root, char)
+    local overlapParams = OverlapParams.new()
+    overlapParams.FilterDescendantsInstances = {char}
+    overlapParams.FilterType = Enum.RaycastFilterType.Exclude
+    overlapParams.MaxParts = 5
+    
+    local size = Vector3_new(4.5, 5.5, 4.5)
+    local success, parts = pcall(function()
+        return Workspace:GetPartBoundsInBox(root.CFrame, size, overlapParams)
+    end)
+    if success and parts then
+        for _, part in ipairs(parts) do
+            if part.CanCollide then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function CreateRangeVisual()
+    if RangeVisualPart then pcall(function() RangeVisualPart:Destroy() end) end
+    RangeVisualPart = Instance.new("Part")
+    RangeVisualPart.Name = "LouisHub_RangeVisual"
+    RangeVisualPart.Anchored = true
+    RangeVisualPart.CanCollide = false
+    RangeVisualPart.CastShadow = false
+    RangeVisualPart.Material = Enum.Material.ForceField
+    RangeVisualPart.Color = Color3.fromRGB(0, 255, 255)
+    RangeVisualPart.Shape = Enum.PartType.Cylinder
+    RangeVisualPart.Orientation = Vector3_new(0, 0, 90)
+    RangeVisualPart.Transparency = 0.6
+    RangeVisualPart.Parent = workspace
+end
+
+local function ApplyTrip(state)
+    local char = LocalPlayer.Character
+    if not char then return end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    if not hum or not hrp then return end
+    
+    for _, part in ipairs(char:GetDescendants()) do
+        if part:IsA("BasePart") then
+            part.CanTouch = not state 
+        end
+    end
+    
+    if state then
+        hum.PlatformStand = true 
+        hum:ChangeState(Enum.HumanoidStateType.Physics)
+        pcall(function()
+            hrp.CFrame = hrp.CFrame * CFrame_Angles(math_rad(45), 0, 0)
+        end)
+    else
+        hum.PlatformStand = false
+        hum:SetStateEnabled(Enum.HumanoidStateType.GettingUp, true)
+        hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+    end
+end
+
+task_spawn(function()
+    while true do
+        task_wait(0.08)
+        if _G.TripEnabled and LocalPlayer.Character then
+            local hum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+            local hrp = LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+            if hum and hrp then
+                pcall(function()
+                    hum.PlatformStand = true
+                    hum:ChangeState(Enum.HumanoidStateType.Physics)
+                end)
+            end
+        end
+    end
+end)
+
+local function ApplyHeadless()
+    local char = LocalPlayer.Character
+    if not char then return end
+    local head = char:FindFirstChild("Head")
+    if head then
+        head.Transparency = 1
+        local face = head:FindFirstChildOfClass("Decal")
+        if face then face.Transparency = 1 end
+        
+        for _, access in ipairs(char:GetChildren()) do
+            if access:IsA("Accessory") then
+                local handle = access:FindFirstChild("Handle")
+                if handle then
+                    if handle:FindFirstChildOfClass("SpecialMesh") then
+                        local mesh = handle:FindFirstChildOfClass("SpecialMesh")
+                        if mesh.MeshType == Enum.MeshType.Head or handle.Name:lower():find("head") or access.Name:lower():find("headless") then
+                            handle.Transparency = 1
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+local function ApplyKorblox()
+    local char = LocalPlayer.Character
+    if not char then return end
+    
+    local rUpper = char:FindFirstChild("RightUpperLeg")
+    local rLower = char:FindFirstChild("RightLowerLeg")
+    local rFoot = char:FindFirstChild("RightFoot")
+    
+    if rUpper and rLower and rFoot then
+        rUpper.Transparency = 1
+        rLower.Transparency = 1
+        rFoot.Transparency = 1
+        
+        if char:FindFirstChild("LocalKorbloxLeg") then
+            char.LocalKorbloxLeg:Destroy()
+        end
+        
+        local visualModel = Instance.new("Model", char)
+        visualModel.Name = "LocalKorbloxLeg"
+        
+        local stick = Instance.new("Part", visualModel)
+        stick.Name = "StickLeg"
+        stick.Size = Vector3_new(0.3, 2.4, 0.3)
+        stick.Color = Color3.fromRGB(25, 25, 25)
+        stick.Material = Enum.Material.Metal
+        stick.CanCollide = false
+        stick.Massless = true
+        
+        local weld = Instance.new("WeldConstraint", stick)
+        weld.Part0 = stick
+        weld.Part1 = rUpper
+        stick.CFrame = rUpper.CFrame * CFrame_new(0, -0.6, 0)
+        
+        local ring = Instance.new("Part", visualModel)
+        ring.Name = "GlowRing"
+        ring.Size = Vector3_new(0.5, 0.1, 0.5)
+        ring.Color = Color3.fromRGB(0, 150, 255)
+        ring.Material = Enum.Material.Neon
+        ring.CanCollide = false
+        ring.Massless = true
+        
+        local weld2 = Instance.new("WeldConstraint", ring)
+        weld2.Part0 = ring
+        weld2.Part1 = rLower
+        ring.CFrame = rLower.CFrame * CFrame_new(0, -0.5, 0)
+    else
+        local rLeg = char:FindFirstChild("Right Leg")
+        if rLeg then
+            rLeg.Transparency = 1
+            if char:FindFirstChild("LocalKorbloxLeg") then
+                char.LocalKorbloxLeg:Destroy()
+            end
+            
+            local visualModel = Instance.new("Model", char)
+            visualModel.Name = "LocalKorbloxLeg"
+            
+            local stick = Instance.new("Part", visualModel)
+            stick.Size = Vector3_new(0.4, 2, 0.4)
+            stick.Color = Color3.fromRGB(25, 25, 25)
+            stick.Material = Enum.Material.Metal
+            stick.CanCollide = false
+            stick.Massless = true
+            
+            local weld = Instance.new("WeldConstraint", stick)
+            weld.Part0 = stick
+            weld.Part1 = rLeg
+            stick.CFrame = rLeg.CFrame
+        end
+    end
+end
+
+local function ApplyRandomAvatar()
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not hum then return end
+    
+    local presetIds = {1, 150, 261, 187514, 10000, 1610487}
+    local selectedId = presetIds[math.random(1, #presetIds)]
+    task_spawn(function()
+        local success, desc = pcall(function()
+            return Players:GetHumanoidDescriptionFromUserId(selectedId)
+        end)
+        
+        if success and desc then
+            local applySuccess, err = pcall(function()
+                hum:ApplyDescription(desc)
+            end)
+            if applySuccess then
+                Library:Notify("Avatar Changer", "Random client-side avatar loaded successfully!", 2)
+                return
+            end
+        end
+        
+        pcall(function()
+            local shirts = {"rbxassetid://121925345", "rbxassetid://607785314", "rbxassetid://144076387"}
+            local pants = {"rbxassetid://122304648", "rbxassetid://607785731", "rbxassetid://144076760"}
+            
+            local shirt = char:FindFirstChildOfClass("Shirt") or Instance.new("Shirt", char)
+            shirt.ShirtTemplate = shirts[math.random(1, #shirts)]
+            
+            local pant = char:FindFirstChildOfClass("Pants") or Instance.new("Pants", char)
+            pant.PantsTemplate = pants[math.random(1, #pants)]
+            
+            local head = char:FindFirstChild("Head")
+            local face = head and head:FindFirstChildOfClass("Decal")
+            if face then
+                face.Texture = "rbxassetid://143890332"
+            end
+        end)
+        Library:Notify("Avatar Changer", "Random client-side avatar applied successfully (Fallback Mode).", 2)
+    end)
+end
+
+-- ========================================================================
+-- [[ OPTIMIZED HITBOX & OWN CHARACTER RANGE AREA VISUALIZER ENGINE ]]
+-- ========================================================================
+cleanHitboxes = function()
+    if LocalHitboxPart then
+        pcall(function() LocalHitboxPart:Destroy() end)
+        LocalHitboxPart = nil
+    end
+end
+
+local lastHitboxUpdate = 0
+updatePlayersHitboxes = function()
+    local ourChar = LocalPlayer.Character
+    local ourHRP = ourChar and ourChar:FindFirstChild("HumanoidRootPart")
+    local amIHolder = hasBomb(LocalPlayer)
+    
+    if not _G.LocalHitboxEnabled or not ourHRP then
+        cleanHitboxes()
+    else
+        -- 1. INSTANT FRAME-BY-FRAME HITBOX TELEPORT PASS ENGINE
+        if amIHolder and not isTweening then
+            for _, player in ipairs(Players:GetPlayers()) do
+                if player ~= LocalPlayer and isAlive(player) and not isTeammate(player) and not hasBomb(player) then
+                    local opponentHRP = player.Character:FindFirstChild("HumanoidRootPart")
+                    if opponentHRP then
+                        local distance = (ourHRP.Position - opponentHRP.Position).Magnitude
+                        if distance <= _G.LocalHitboxSize then
+                            isTweening = true
+                            local startCFrame = ourHRP.CFrame
+                            
+                            task_spawn(function()
+                                local success, err = pcall(function()
+                                    ourHRP.CFrame = opponentHRP.CFrame * CFrame_new(0, 0, 0.8)
+                                    task_wait(_G.HitboxTeleportDelay)
+                                    ourHRP.CFrame = startCFrame
+                                    task_wait(0.12)
+                                end)
+                                isTweening = false
+                            end)
+                            break
+                        end
+                    end
+                end
+            end
+        end
+
+        -- 2. HIGHLY VISIBLE NEON GLOWING LOCAL RANGE BOUNDS
+        local now = tick()
+        if (now - lastHitboxUpdate >= 0.08) then
+            lastHitboxUpdate = now
+            if _G.HitboxVisualEnabled then
+                local shape = _G.HitboxShape or "Cylinder"
+                local neededClassName = (shape == "Wedge") and "WedgePart" or "Part"
+                
+                if not LocalHitboxPart or LocalHitboxPart.ClassName ~= neededClassName or LocalHitboxPart.Parent == nil then
+                    if LocalHitboxPart then pcall(function() LocalHitboxPart:Destroy() end) end
+                    
+                    LocalHitboxPart = Instance.new(neededClassName)
+                    LocalHitboxPart.Name = "LocalHitboxVisual"
+                    LocalHitboxPart.Anchored = true
+                    LocalHitboxPart.CanCollide = false
+                    LocalHitboxPart.CastShadow = false
+                    LocalHitboxPart.Material = Enum.Material.Neon 
+                    LocalHitboxPart.Color = Color3.fromRGB(255, 0, 100) 
+                    LocalHitboxPart.Transparency = 0.3 
+                    LocalHitboxPart.Parent = workspace
+                end
+                
+                if shape == "Cylinder" then
+                    LocalHitboxPart.Shape = Enum.PartType.Cylinder
+                    LocalHitboxPart.Size = Vector3_new(0.2, _G.LocalHitboxSize * 2, _G.LocalHitboxSize * 2)
+                    LocalHitboxPart.CFrame = CFrame_new(ourHRP.Position - Vector3_new(0, 2.8, 0)) * CFrame_Angles(0, 0, math_rad(90))
+                elseif shape == "Sphere" then
+                    LocalHitboxPart.Shape = Enum.PartType.Ball
+                    LocalHitboxPart.Size = Vector3_new(_G.LocalHitboxSize * 2, _G.LocalHitboxSize * 2, _G.LocalHitboxSize * 2)
+                    LocalHitboxPart.CFrame = CFrame_new(ourHRP.Position)
+                elseif shape == "Block" then
+                    LocalHitboxPart.Shape = Enum.PartType.Block
+                    LocalHitboxPart.Size = Vector3_new(_G.LocalHitboxSize * 2, _G.LocalHitboxSize * 2, _G.LocalHitboxSize * 2)
+                    LocalHitboxPart.CFrame = CFrame_new(ourHRP.Position)
+                elseif shape == "Wedge" then
+                    LocalHitboxPart.Size = Vector3_new(0.2, _G.LocalHitboxSize * 2, _G.LocalHitboxSize * 2)
+                    LocalHitboxPart.CFrame = CFrame_new(ourHRP.Position - Vector3_new(0, 1.5, 0))
+                end
+                
+                LocalHitboxPart.Visible = true
+            else
+                cleanHitboxes()
+            end
+        end
+    end
+end
+
+local HitboxRenderConnection = RunService.PreSimulation:Connect(function()
+    if _G.LocalHitboxEnabled then
+        pcall(updatePlayersHitboxes)
+    end
+end)
+table.insert(_G.LouisConnections, HitboxRenderConnection)
+
+-- ========================================================================
+-- [[ FULL BODY VISUAL CLONE HITBOX ENGINE WITH DYNAMIC RANGE AREA ]]
+-- ========================================================================
+local VisualClones = {}
+local OriginalSizes = {}
+
+local ClonesFolder = workspace:FindFirstChild("VisualHitboxClones")
+if not ClonesFolder then
+    ClonesFolder = Instance.new("Folder")
+    ClonesFolder.Name = "VisualHitboxClones"
+    ClonesFolder.Parent = workspace
+end
+
+local function RestorePlayerCharacter(player)
+    if not player then return end
+    local char = player.Character
+    if char then
+        for _, item in ipairs(char:GetDescendants()) do
+            if item:IsA("BasePart") then
+                if OriginalSizes[item] then
+                    pcall(function() item.Size = OriginalSizes[item] end)
+                    OriginalSizes[item] = nil
+                end
+                pcall(function() item.Transparency = 0 end)
+            elseif item:IsA("Decal") or item:IsA("Texture") then
+                pcall(function() item.Transparency = 0 end)
+            end
+        end
+    end
+end
+
+local function RemoveVisualClone(player)
+    if VisualClones[player] then
+        pcall(function() VisualClones[player]:Destroy() end)
+        VisualClones[player] = nil
+    end
+    RestorePlayerCharacter(player)
+end
+
+local function ResetAllVisualHitboxes()
+    for p, clone in pairs(VisualClones) do
+        if clone then pcall(function() clone:Destroy() end) end
+    end
+    table.clear(VisualClones)
+    
+    pcall(function()
+        if ClonesFolder then ClonesFolder:ClearAllChildren() end
+    end)
+
+    for part, origSize in pairs(OriginalSizes) do
+        if part and part.Parent then
+            pcall(function()
+                part.Size = origSize
+                part.Transparency = 0
+                part.CanCollide = true
+            end)
+        end
+    end
+    table.clear(OriginalSizes)
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer then
+            RestorePlayerCharacter(player)
+        end
+    end
+end
+
+local function CreateVisualClone(player)
+    local char = player.Character
+    if not char then return end
+    RemoveVisualClone(player)
+
+    local fakeChar = nil
+    pcall(function()
+        char.Archivable = true
+        fakeChar = char:Clone()
+        char.Archivable = false
+    end)
+
+    if not fakeChar then return end
+
+    fakeChar.Name = player.Name .. "_VisualReal"
+
+    local hum = fakeChar:FindFirstChildWhichIsA("Humanoid")
+    if hum then
+        hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+        hum.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+        hum.RequiresNeck = false
+        hum.BreakJointsOnDeath = false
+    end
+
+    for _, item in ipairs(fakeChar:GetDescendants()) do
+        if item:IsA("BasePart") then
+            item.CanCollide = false
+            item.Anchored = true
+            item.CanTouch = false
+            item.CanQuery = false
+            item.Massless = true
+            item.Transparency = 0
+        elseif item:IsA("Script") or item:IsA("LocalScript") or item:IsA("Animator") or item:IsA("AnimationController") then
+            pcall(function() item:Destroy() end)
+        end
+    end
+
+    fakeChar.Parent = ClonesFolder
+    VisualClones[player] = fakeChar
+end
+
+-- VISUAL HITBOX RANGE AREA VISUALIZER PART UPDATE (PURELY COSMETIC)
+local function UpdateVisualHitboxRangeVisual()
+    local ourChar = LocalPlayer.Character
+    local ourHRP = ourChar and ourChar:FindFirstChild("HumanoidRootPart")
+
+    if _G.VisualHitboxEnabled and _G.VisualHitboxRangeEnabled and not _G.VisualHitboxHideRangeVisual and ourHRP then
+        local shape = _G.VisualHitboxRangeShape or "Cylinder"
+        local neededClassName = (shape == "Wedge") and "WedgePart" or "Part"
+
+        if not VisualRangeVisualPart or VisualRangeVisualPart.ClassName ~= neededClassName or VisualRangeVisualPart.Parent == nil then
+            if VisualRangeVisualPart then pcall(function() VisualRangeVisualPart:Destroy() end) end
+            VisualRangeVisualPart = Instance.new(neededClassName)
+            VisualRangeVisualPart.Name = "LouisHub_VisualHitboxRangePart"
+            VisualRangeVisualPart.Anchored = true
+            VisualRangeVisualPart.CanCollide = false
+            VisualRangeVisualPart.CanTouch = false
+            VisualRangeVisualPart.CanQuery = false
+            VisualRangeVisualPart.CastShadow = false
+            VisualRangeVisualPart.Material = Enum.Material.ForceField
+            VisualRangeVisualPart.Color = Color3.fromRGB(150, 0, 255)
+            VisualRangeVisualPart.Transparency = 0.5
+            VisualRangeVisualPart.Parent = workspace
+        end
+
+        local dist = _G.VisualHitboxRangeDistance or 30
+        if shape == "Cylinder" then
+            VisualRangeVisualPart.Shape = Enum.PartType.Cylinder
+            VisualRangeVisualPart.Size = Vector3_new(0.2, dist * 2, dist * 2)
+            VisualRangeVisualPart.CFrame = CFrame_new(ourHRP.Position - Vector3_new(0, 2.8, 0)) * CFrame_Angles(0, 0, math_rad(90))
+        elseif shape == "Sphere" then
+            VisualRangeVisualPart.Shape = Enum.PartType.Ball
+            VisualRangeVisualPart.Size = Vector3_new(dist * 2, dist * 2, dist * 2)
+            VisualRangeVisualPart.CFrame = CFrame_new(ourHRP.Position)
+        elseif shape == "Block" then
+            VisualRangeVisualPart.Shape = Enum.PartType.Block
+            VisualRangeVisualPart.Size = Vector3_new(dist * 2, dist * 2, dist * 2)
+            VisualRangeVisualPart.CFrame = CFrame_new(ourHRP.Position)
+        elseif shape == "Wedge" then
+            VisualRangeVisualPart.Size = Vector3_new(0.2, dist * 2, dist * 2)
+            VisualRangeVisualPart.CFrame = CFrame_new(ourHRP.Position - Vector3_new(0, 1.5, 0))
+        end
+        VisualRangeVisualPart.Visible = true
+    else
+        if VisualRangeVisualPart then
+            pcall(function() VisualRangeVisualPart:Destroy() end)
+            VisualRangeVisualPart = nil
+        end
+    end
+end
+
+local VisualHitboxConnection = RunService.RenderStepped:Connect(function()
+    UpdateVisualHitboxRangeVisual()
+
+    if not _G.VisualHitboxEnabled then
+        if next(VisualClones) ~= nil or next(OriginalSizes) ~= nil or #ClonesFolder:GetChildren() > 0 then
+            ResetAllVisualHitboxes()
+        end
+        return
+    end
+
+    local headSize = _G.HeadHitboxSize or 5
+    local torsoSize = _G.TorsoHitboxSize or 5
+    local armsSize = _G.ArmsHitboxSize or 5
+    local legsSize = _G.LegsHitboxSize or 5
+
+    local ourChar = LocalPlayer.Character
+    local ourHRP = ourChar and ourChar:FindFirstChild("HumanoidRootPart")
+
+    local activeThisFrame = {}
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and isAlive(player) then
+            local char = player.Character
+            local pHRP = char and char:FindFirstChild("HumanoidRootPart")
+
+            local inRange = true
+            if _G.VisualHitboxRangeEnabled then
+                if ourHRP and pHRP then
+                    local distance = (ourHRP.Position - pHRP.Position).Magnitude
+                    inRange = (distance <= (_G.VisualHitboxRangeDistance or 30))
+                else
+                    inRange = false
+                end
+            end
+
+            if inRange then
+                activeThisFrame[player] = true
+
+                local currentClone = VisualClones[player]
+                if not currentClone or not currentClone.Parent or currentClone:FindFirstChild("HumanoidRootPart") == nil then
+                    CreateVisualClone(player)
+                    currentClone = VisualClones[player]
+                end
+
+                if currentClone then
+                    for _, item in ipairs(char:GetDescendants()) do
+                        if item:IsA("BasePart") then
+                            if not OriginalSizes[item] then
+                                OriginalSizes[item] = item.Size
+                            end
+                            item.Transparency = 1
+                        elseif item:IsA("Decal") or item:IsA("Texture") then
+                            item.Transparency = 1
+                        end
+                    end
+
+                    local headParts = {char:FindFirstChild("Head")}
+                    local torsoParts = {char:FindFirstChild("Torso"), char:FindFirstChild("UpperTorso"), char:FindFirstChild("LowerTorso")}
+                    local armParts = {char:FindFirstChild("Left Arm"), char:FindFirstChild("Right Arm"), char:FindFirstChild("LeftUpperArm"), char:FindFirstChild("RightUpperArm"), char:FindFirstChild("LeftLowerArm"), char:FindFirstChild("RightLowerArm")}
+                    local legParts = {char:FindFirstChild("Left Leg"), char:FindFirstChild("Right Leg"), char:FindFirstChild("LeftUpperLeg"), char:FindFirstChild("RightUpperLeg"), char:FindFirstChild("LeftLowerLeg"), char:FindFirstChild("RightLowerLeg")}
+
+                    local function SetHitbox(partsList, targetSize)
+                        for _, part in ipairs(partsList) do
+                            if part and part:IsA("BasePart") then
+                                part.Size = Vector3_new(targetSize, targetSize, targetSize)
+                                part.Massless = true
+                                part.CanCollide = false
+                            end
+                        end
+                    end
+
+                    SetHitbox(headParts, headSize)
+                    SetHitbox(torsoParts, torsoSize)
+                    SetHitbox(armParts, armsSize)
+                    SetHitbox(legParts, legsSize)
+
+                    for _, realPart in ipairs(char:GetChildren()) do
+                        if realPart:IsA("BasePart") then
+                            local fakePart = currentClone:FindFirstChild(realPart.Name)
+                            if fakePart and fakePart:IsA("BasePart") then
+                                fakePart.CFrame = realPart.CFrame
+                            end
+                        elseif realPart:IsA("Accessory") then
+                            local realHandle = realPart:FindFirstChild("Handle")
+                            local fakeAcc = currentClone:FindFirstChild(realPart.Name)
+                            local fakeHandle = fakeAcc and fakeAcc:FindFirstChild("Handle")
+                            if realHandle and fakeHandle then
+                                fakeHandle.CFrame = realHandle.CFrame
+                            end
+                        end
+                    end
+                end
+            else
+                if VisualClones[player] then
+                    RemoveVisualClone(player)
+                end
+            end
+        else
+            if VisualClones[player] then
+                RemoveVisualClone(player)
+            end
+        end
+    end
+
+    -- Cleanup any orphaned clones for players no longer active
+    for p, clone in pairs(VisualClones) do
+        if not activeThisFrame[p] then
+            RemoveVisualClone(p)
+        end
+    end
+end)
+table.insert(_G.LouisConnections, VisualHitboxConnection)
+
+-- Dynamic listeners for character respawning & player removing
+SafeConnect(Players.PlayerRemoving, function(p)
+    RemoveVisualClone(p)
+end)
+
+for _, p in ipairs(Players:GetPlayers()) do
+    SafeConnect(p.CharacterAdded, function()
+        RemoveVisualClone(p)
+    end)
+end
+
+SafeConnect(Players.PlayerAdded, function(p)
+    SafeConnect(p.CharacterAdded, function()
+        RemoveVisualClone(p)
+    end)
+end)
+
+-- ========================================================
+-- [[ LIGHTWEIGHT PLAYERS ESP ENGINE ]]
+-- ========================================================
+local highlights = {}
+local function updateESP()
+    if not _G.ESPEnabled then
+        for player, highlight in pairs(highlights) do
+            pcall(function() highlight:Destroy() end)
+        end
+        table.clear(highlights)
+        return
+    end
+    
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and isAlive(player) then
+            local char = player.Character
+            if char then
+                local highlight = highlights[player] or char:FindFirstChild("LouisESP")
+                if not highlight then
+                    highlight = Instance.new("Highlight")
+                    highlight.Name = "LouisESP"
+                    highlight.FillColor = Color3.fromRGB(255, 0, 0)
+                    highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+                    highlight.FillTransparency = 0.5
+                    highlight.OutlineTransparency = 0
+                    highlight.Parent = char
+                    highlights[player] = highlight
+                end
+                if hasBomb(player) then
+                    highlight.FillColor = Color3.fromRGB(255, 0, 0) 
+                elseif isTeammate(player) then
+                    highlight.FillColor = Color3.fromRGB(0, 255, 0) 
+                else
+                    highlight.FillColor = Color3.fromRGB(0, 150, 255) 
+                end
+            end
+        end
+    end
+    
+    for player, highlight in pairs(highlights) do
+        if not player.Parent or not isAlive(player) then
+            pcall(function() highlight:Destroy() end)
+            highlights[player] = nil
+        end
+    end
+end
+
+local ESPConnection = RunService.Heartbeat:Connect(function()
+    pcall(updateESP)
+end)
+table.insert(_G.LouisConnections, ESPConnection)
+
+-- ========================================================
+-- [[ GHOST & PHYSICS DESYNC HELPERS ]]
+-- ========================================================
+local function getPing()
+    local success, result = pcall(function()
+        return Stats.Network.ServerStatsItem["Data Ping"]:GetValue()
+    end)
+    if success then return result else return 100 end
+end
+
+local function updateDesyncGhost(cframe)
+    if not _G.DesyncVisualEnabled then
+        if GhostModel then GhostModel:Destroy(); GhostModel = nil end
+        return
+    end
+    
+    local char = LocalPlayer.Character
+    if not char then return end
+    
+    if not GhostModel or GhostModel.Parent ~= workspace then
+        if GhostModel then GhostModel:Destroy() end
+        
+        local successClone = pcall(function()
+            char.Archivable = true
+            GhostModel = char:Clone()
+            char.Archivable = false
+        end)
+        
+        if successClone and GhostModel then
+            GhostModel.Name = "DesyncGhost"
+            for _, v in ipairs(GhostModel:GetDescendants()) do
+                if v:IsA("LocalScript") or v:IsA("Script") or v:IsA("Animator") or v:IsA("Humanoid") then
+                    v:Destroy()
+                elseif v:IsA("BasePart") then
+                    v.Anchored = true
+                    v.CanCollide = false
+                    v.CanTouch = false
+                    v.CanQuery = false
+                    v.Material = Enum.Material.Neon 
+                    v.Color = Color3.fromRGB(0, 255, 255) 
+                    v.Transparency = 0.3 
+                elseif v:IsA("Decal") then
+                    v:Destroy()
+                end
+            end
+        else
+            GhostModel = Instance.new("Part")
+            GhostModel.Name = "DesyncGhost"
+            GhostModel.Size = Vector3_new(2, 5, 2)
+            GhostModel.Anchored = true
+            GhostModel.CanCollide = false
+            GhostModel.CanTouch = false
+            GhostModel.CanQuery = false
+            GhostModel.Color = Color3.fromRGB(0, 255, 255)
+            GhostModel.Material = Enum.Material.Neon
+            GhostModel.Transparency = 0.6
+        end
+        GhostModel.Parent = workspace
+    end
+    
+    if GhostModel:IsA("Part") then
+        GhostModel.CFrame = cframe
+    else
+        local ghostRoot = GhostModel:FindFirstChild("HumanoidRootPart")
+        if ghostRoot then
+            ghostRoot.CFrame = cframe
+            for _, limb in ipairs(GhostModel:GetChildren()) do
+                if limb:IsA("BasePart") and limb.Name ~= "HumanoidRootPart" then
+                    local realLimb = char:FindFirstChild(limb.Name)
+                    if realLimb then
+                        limb.CFrame = cframe * (char.HumanoidRootPart.CFrame:ToObjectSpace(realLimb.CFrame))
+                    end
+                end
+            end
+        end
+    end
+end
+
+local DesyncPreConnection = RunService.PreSimulation:Connect(function()
+    local char = LocalPlayer.Character
+    if char then
+        if _G.DesyncImmunityEnabled and _G.DesyncImmunityActive then
+            for _, part in ipairs(char:GetDescendants()) do
+                if part:IsA("BasePart") and part.CanTouch then
+                    part.CanTouch = false
+                end
+            end
+        else
+            for _, part in ipairs(char:GetDescendants()) do
+                if part:IsA("BasePart") and not part.CanTouch then
+                    part.CanTouch = true
+                end
+            end
+        end
+    end
+end)
+table.insert(_G.LouisConnections, DesyncPreConnection)
+
+-- ========================================================
+-- [[ MOVEMENT & PASS WORKAROUND DEFINITIONS ]]
+-- ========================================================
+
+local function teleportTween(targetPart)
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if hrp and targetPart then
+        isTweening = true
+        local tweenInfo = TweenInfo.new(0.5, Enum.EasingStyle.Linear)
+        local tween = TweenService:Create(hrp, tweenInfo, {CFrame = targetPart.CFrame})
+        tween:Play()
+        tween.Completed:Connect(function()
+            isTweening = false
+        end)
+    end
+end
+
+triggerManualPass = function()
+    local char = LocalPlayer.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not root then return end
+    
+    local rootPos = root.Position
+    local bestTarget = nil
+    local minDist = math_huge
+    for _, p in pairs(Players:GetPlayers()) do
+        if p ~= LocalPlayer and isAlive(p) and not isTeammate(p) and not hasBomb(p) then
+            local d = (rootPos - p.Character.HumanoidRootPart.Position).Magnitude
+            if d < minDist then
+                minDist = d
+                bestTarget = p
+            end
+        end
+    end
+    if bestTarget then
+        teleportTween(bestTarget.Character.HumanoidRootPart)
+    else
+        Library:Notify("Manual Pass", "No valid player found to pass the bomb!", 2)
+    end
+end
+
+-- ========================================================
+-- [[ EXTERNAL BUTTONS ]]
+-- Langsung dibuat di sini. Mulai hidden, logic yang
+-- menentukan kapan tiap tombol ditampilkan.
+-- ========================================================
+_G.ExtFollowBtn = Library:CreateExternalButton("Follow", "AUTO FOLLOW", UDim2.new(0.5, -235, 0.8, 0), function()
+    if not _G.FollowEnabled then return end
+    _G.FollowActive = not _G.FollowActive
+    if _G.FollowActive then
+        SafeSetText(_G.ExtFollowBtn, "FOLLOWING")
+    else
+        SafeSetText(_G.ExtFollowBtn, "AUTO FOLLOW")
+    end
+end)
+RegisterExternalButton(_G.ExtFollowBtn)
+
+_G.ExtFreezeBtn = Library:CreateExternalButton("Freeze", "FREEZE", UDim2.new(0.5, -155, 0.8, 0), function()
+    if isFreezing then
+        stopFreeze()
+    else
+        startFreeze()
+    end
+end)
+RegisterExternalButton(_G.ExtFreezeBtn)
+
+_G.ExtFlickBtn = Library:CreateExternalButton("Flick", "FLICK", UDim2.new(0.5, -75, 0.8, 0), function()
+    _G.FlickActive = not _G.FlickActive
+    if _G.FlickActive then
+        SafeSetText(_G.ExtFlickBtn, "FLICKING")
+    else
+        SafeSetText(_G.ExtFlickBtn, "FLICK")
+    end
+end)
+RegisterExternalButton(_G.ExtFlickBtn)
+
+_G.ExtHoldBtn = Library:CreateExternalButton("Hold", "HOLD BOMB", UDim2.new(0.5, 5, 0.8, 0), function()
+    _G.AutoHoldActive = not _G.AutoHoldActive
+    if _G.AutoHoldActive then
+        SafeSetText(_G.ExtHoldBtn, "HOLDING")
+    else
+        SafeSetText(_G.ExtHoldBtn, "HOLD BOMB")
+    end
+end)
+RegisterExternalButton(_G.ExtHoldBtn)
+
+_G.ExtPassBtn = Library:CreateExternalButton("Pass", "PASS BOMB", UDim2.new(0.5, 85, 0.8, 0), function()
+    triggerManualPass()
+end)
+RegisterExternalButton(_G.ExtPassBtn)
+
+_G.ExtAutoWalkBtn = Library:CreateExternalButton("AutoWalk", "AUTO WALK", UDim2.new(0.5, 165, 0.8, 0), function()
+    _G.AutoWalkActive = not _G.AutoWalkActive
+    if _G.AutoWalkActive then
+        SafeSetText(_G.ExtAutoWalkBtn, "WALKING")
+    else
+        SafeSetText(_G.ExtAutoWalkBtn, "AUTO WALK")
+    end
+end)
+RegisterExternalButton(_G.ExtAutoWalkBtn)
+
+_G.ExtRangeChaseBtn = Library:CreateExternalButton("RangeChase", "RANGE CHASE", UDim2.new(0.5, -235, 0.72, 0), function()
+    _G.RangeChaseEnabled = not _G.RangeChaseEnabled
+    if _G.RangeChaseEnabled then
+        SafeSetText(_G.ExtRangeChaseBtn, "CHASING")
+    else
+        SafeSetText(_G.ExtRangeChaseBtn, "RANGE CHASE")
+    end
+end)
+RegisterExternalButton(_G.ExtRangeChaseBtn)
+
+_G.ExtTripBtn = Library:CreateExternalButton("TripFall", "TRIP FALL", UDim2.new(0.5, -155, 0.72, 0), function()
+    _G.TripEnabled = not _G.TripEnabled
+    ApplyTrip(_G.TripEnabled)
+    if _G.TripEnabled then
+        SafeSetText(_G.ExtTripBtn, "TRIPPED")
+    else
+        SafeSetText(_G.ExtTripBtn, "TRIP FALL")
+    end
+end)
+RegisterExternalButton(_G.ExtTripBtn)
+
+-- CAMLOCK FLOATING EXTERNAL BUTTON
+_G.ExtCamlockBtn = Library:CreateExternalButton("Camlock", "CAMLOCK", UDim2.new(0.5, 5, 0.72, 0), function()
+    if not _G.CamlockEnabled then return end
+    _G.CamlockActive = not _G.CamlockActive
+    if _G.CamlockActive then
+        SafeSetText(_G.ExtCamlockBtn, "CAMLOCK [ON]")
+    else
+        SafeSetText(_G.ExtCamlockBtn, "CAMLOCK")
+    end
+end)
+RegisterExternalButton(_G.ExtCamlockBtn)
+
+-- AETHERIAL DESYNC SHIELD FLOATING EXTERNAL BUTTON
+_G.ExtDesyncImmunityBtn = Library:CreateExternalButton("DesyncShield", "DESYNC SHIELD", UDim2.new(0.5, 85, 0.72, 0), function()
+    if not _G.DesyncImmunityEnabled then return end
+    _G.DesyncImmunityActive = not _G.DesyncImmunityActive
+    setCharacterCanTouch(not _G.DesyncImmunityActive)
+    if _G.DesyncImmunityActive then
+        SafeSetText(_G.ExtDesyncImmunityBtn, "SHIELD [ON]")
+    else
+        SafeSetText(_G.ExtDesyncImmunityBtn, "DESYNC SHIELD")
+    end
+end)
+RegisterExternalButton(_G.ExtDesyncImmunityBtn)
+
+-- CONSOLIDATED WALLHOP TYPE EXTERNAL BUTTONS
+_G.ExtWHNormalBtn = Library:CreateExternalButton("WHNormal", "wh_normal", UDim2.new(0.5, -75, 0.72, 0), function()
+    ToggleFeature("Wallhop")
+end)
+RegisterExternalButton(_G.ExtWHNormalBtn)
+
+_G.ExtWHInstantBtn = Library:CreateExternalButton("WHInstant", "wh_instant", UDim2.new(0.5, -75, 0.72, 0), function()
+    ToggleFeature("Wallhop")
+end)
+RegisterExternalButton(_G.ExtWHInstantBtn)
+
+_G.ExtWHUltraBtn = Library:CreateExternalButton("WHUltra", "wh_ultra", UDim2.new(0.5, -75, 0.72, 0), function()
+    ToggleFeature("Wallhop")
+end)
+RegisterExternalButton(_G.ExtWHUltraBtn)
+
+-- ========================================================
+-- [[ REGISTER CUSTOM PATH EXTERNAL BUTTONS (DEFERRED) ]]
+-- ========================================================
+local startX = -235
+local startY = 0.64
+local count = 0
+
+for _, pathInfo in ipairs(FlingPaths) do
+    local currentInfo = pathInfo
+    local xOffset = startX + ((count % 6) * 80)
+    local yOffset = startY - (math.floor(count / 6) * 0.08)
+
+    local btn = Library:CreateExternalButton(currentInfo.id, currentInfo.display:upper(), UDim2.new(0.5, xOffset, yOffset, 0), function()
+        triggerPath(currentInfo)
+    end)
+
+    RegisterExternalButton(btn) -- Adds to the scaling/draglock management list!
+    PathButtons[currentInfo.id] = btn
+    count = count + 1
+end
+
+applyFreeze = function(state)
+    local char = LocalPlayer.Character
+    if not char then return end
+    
+    for _, part in ipairs(char:GetDescendants()) do
+        if part:IsA("BasePart") then
+            part.Anchored = state
+        end
+    end
+    
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if hum then
+        hum.PlatformStand = state
+    end
+end
+
+stopFreeze = function()
+    if not isFreezing then return end
+    isFreezing = false
+    applyFreeze(false)
+    SafeSetText(_G.ExtFreezeBtn, "FREEZE")
+end
+
+startFreeze = function()
+    if isFreezing then return end
+    isFreezing = true
+    applyFreeze(true)
+    SafeSetText(_G.ExtFreezeBtn, "FROZEN")
+end
+
+
+-- ========================================================
+-- [[ PASSIVE CUSTOM CROSSHAIR MOUSE BYPASS ENGINE (SAFE VERSION) ]]
+-- ========================================================
+local TRANSPARENT_ICON = "rbxassetid://0"
+
+SafeConnect(RunService.PostSimulation, function()
+    if _G.CrosshairSettings.Enabled and _G.CrosshairSettings.HideDefaultCursor then
+        if Mouse.Icon ~= TRANSPARENT_ICON then
+            pcall(function()
+                Mouse.Icon = TRANSPARENT_ICON
+            end)
+        end
+    else
+        if Mouse.Icon == TRANSPARENT_ICON then
+            pcall(function()
+                Mouse.Icon = ""
+            end)
+        end
+    end
+end)
+
+-- ========================================================
+-- [[ MOVEMENT & TBD AUTOMATIONS PHYSICS ENGINE ]]
+-- ========================================================
+local function performWallhop(visualStyle)
+    if not canWallJump or (tick() - lastWallHopTime < 0.18) then return end
+    
+    local char = LocalPlayer.Character
+    if not char then return end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    local root = char:FindFirstChild("HumanoidRootPart")
+    if not hum or not root then return end
+
+    local params = RaycastParams.new()
+    params.FilterDescendantsInstances = {char}
+    params.FilterType = Enum.RaycastFilterType.Exclude
+
+    local isNearWall = false
+    local dMode = _G.WallhopDetectionMode or "Raycast Only"
+    local studEnabled = _G.WallhopStudEnabled
+
+    -- Detect with Stud (Raycast) - Only if studEnabled is true
+    if studEnabled and (dMode == "Raycast Only" or dMode == "Hybrid") then
+        local dir = Vector3_new(0, 0, 0)
+        for i = 0, 7 do
+            local angle = math_rad(i * 45)
+            dir = (root.CFrame * CFrame_Angles(0, angle, 0)).LookVector
+            local r = Workspace:Raycast(root.Position, dir * _G.WallHopDist, params)
+            if r and r.Instance.CanCollide then
+                isNearWall = true
+                break
+            end
+        end
+    end
+
+    -- Alternative Detection: Bounding Box
+    if not isNearWall and (not studEnabled or dMode == "Bounding Box" or dMode == "Hybrid") then
+        isNearWall = checkBoundingBoxDetection(root, char)
+    end
+
+    if isNearWall and hum.FloorMaterial == Enum.Material.Air then
+        lastWallHopTime = tick()
+        canWallJump = false
+
+        local jumpPowerBoost = hum.JumpPower > 0 and hum.JumpPower or 50
+        root.AssemblyLinearVelocity = Vector3_new(root.AssemblyLinearVelocity.X, jumpPowerBoost * 0.95, root.AssemblyLinearVelocity.Z)
+        hum:ChangeState(Enum.HumanoidStateType.Jumping)
+
+        -- Resolve Ultra Wallhop Dynamic Mode Hybrid Strategy
+        local effectiveStyle = visualStyle
+        if effectiveStyle == "Ultra" then
+            if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
+                effectiveStyle = "Instant"
+            else
+                effectiveStyle = "Normal"
+            end
+        end
+
+        -- Wallhop CFrame Customization
+        local fMode = _G.WallhopFlickMode or "Default"
+        if fMode == "Front-to-Back Flick" then
+            local cameraDir = Camera.CFrame.LookVector
+            local flatCamDir = Vector3_new(cameraDir.X, 0, cameraDir.Z).Unit
+            
+            root.CFrame = CFrame_new(root.Position, root.Position + flatCamDir)
+            
+            task_wait(0.01)
+            root.CFrame = root.CFrame * CFrame_Angles(0, math_rad(180), 0)
+        elseif fMode == "Back-to-Front Flick" then
+            local cameraDir = Camera.CFrame.LookVector
+            local flatCamDir = Vector3_new(cameraDir.X, 0, cameraDir.Z).Unit
+            
+            root.CFrame = CFrame_new(root.Position, root.Position + flatCamDir) * CFrame_Angles(0, math_rad(180), 0)
+            
+            task_wait(0.01)
+            root.CFrame = CFrame_new(root.Position, root.Position + flatCamDir)
+        end
+
+        if effectiveStyle == "Instant" then
+            task_spawn(function()
+                pcall(function()
+                    local angle = math_rad(15)
+                    Camera.CFrame = Camera.CFrame * CFrame_Angles(0, -angle, 0)
+                    task_wait(0.01)
+                    Camera.CFrame = Camera.CFrame * CFrame_Angles(0, angle * 2, 0)
+                    task_wait(0.01)
+                    Camera.CFrame = Camera.CFrame * CFrame_Angles(0, -angle, 0)
+                end)
+            end)
+        elseif effectiveStyle == "Normal" then
+            task_spawn(function()
+                root.CFrame = root.CFrame * CFrame_Angles(0, math_rad(-30), 0)
+                task_wait(0.06)
+                root.CFrame = root.CFrame * CFrame_Angles(0, math_rad(30), 0)
+            end)
+        end
+
+        task_wait(0.18)
+        canWallJump = true
+    end
+end
+
+-- WALLHOP EXTERNAL BUTTONS VISIBILITY SYNCHRONIZATION ENGINE
+updateWallhopButtonsSync = function()
+    local isEnabled = _G.WallhopEnabled
+    local isActive = _G.WallhopActive
+    local wType = _G.WallhopType
+    
+    SafeSetVisible(_G.ExtWHNormalBtn, false)
+    SafeSetVisible(_G.ExtWHInstantBtn, false)
+    SafeSetVisible(_G.ExtWHUltraBtn, false)
+    
+    if isEnabled then
+        if wType == "Normal" then
+            SafeSetVisible(_G.ExtWHNormalBtn, true)
+            if isActive then
+                SafeSetText(_G.ExtWHNormalBtn, "WH_NORMAL [ON]")
+            else
+                SafeSetText(_G.ExtWHNormalBtn, "wh_normal")
+            end
+        elseif wType == "Instant" then
+            SafeSetVisible(_G.ExtWHInstantBtn, true)
+            if isActive then
+                SafeSetText(_G.ExtWHInstantBtn, "WH_INSTANT [ON]")
+            else
+                SafeSetText(_G.ExtWHInstantBtn, "wh_instant")
+            end
+        elseif wType == "Ultra" then
+            SafeSetVisible(_G.ExtWHUltraBtn, true)
+            if isActive then
+                SafeSetText(_G.ExtWHUltraBtn, "WH_ULTRA [ON]")
+            else
+                SafeSetText(_G.ExtWHUltraBtn, "wh_ultra")
+            end
+        end
+    end
+end
+
+-- PRIMARY GAMEPLAY CORE LOOP
+SafeConnect(RunService.Heartbeat, LPH_NO_VIRTUALIZE(function(dt)
+    if not LocalPlayer.Character or not LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then return end
+    local root = LocalPlayer.Character.HumanoidRootPart
+    local hum = LocalPlayer.Character.Humanoid
+    
+    local amIHolder = hasBomb(LocalPlayer)
+    local fovEnabled = _G.FOVEnabled
+    local fovValue = _G.FOVValue
+    local rangeChaseEnabled = _G.RangeChaseEnabled
+    local rangeChaseValue = _G.RangeChaseValue
+    local autoWalkActive = _G.AutoWalkActive
+    local followTypeMode = _G.FollowTypeMode
+    local autoPassEnabled = _G.AutoPassEnabled
+    local passTargetMode = _G.PassTargetMode
+    local passMaxDistance = _G.PassMaxDistance
+    local followEnabled = _G.FollowEnabled
+    local followActive = _G.FollowActive 
+    local predictEnabled = _G.PredictEnabled
+    local autoHoldActive = _G.AutoHoldActive
+    local flickActive = _G.FlickActive
+    local wallhopEnabled = _G.WallhopEnabled
+    local wallhopActive = _G.WallhopActive
+    local wallhopMode = _G.WallhopMode
+    local wallhopType = _G.WallhopType
+    local flickStrength = _G.FlickStrength
+    local autoWalkRetreatSpeed = _G.AutoWalkRetreatSpeed
+    local hijackEnabled = _G.HijackEnabled
+    local hijackDistance = _G.HijackDistance
+    
+    if hum and hum.FloorMaterial ~= Enum.Material.Air then
+        _G.CurrentJumpCount = 0
+    end
+
+    if fovEnabled and Camera.FieldOfView ~= fovValue then
+        Camera.FieldOfView = fovValue
+    end
+
+    if _G.TPWalkEnabled and hum and hum.MoveDirection.Magnitude > 0 then
+        local tpSpeed = _G.TPWalkSpeed or 16
+        local cf = root.CFrame
+        local offset = hum.MoveDirection * (tpSpeed * dt)
+        local _, _, _, r00, r01, r02, r10, r11, r12, r20, r21, r22 = cf:GetComponents()
+        root.CFrame = CFrame_new(cf.X + offset.X, cf.Y + offset.Y, cf.Z + offset.Z, r00, r01, r02, r10, r11, r12, r20, r21, r22)
+    end
+
+    if _G.DesyncVisualEnabled then
+        table.insert(CFrameHistory, {Time = tick(), CFrame = root.CFrame})
+        while #CFrameHistory > 0 and tick() - CFrameHistory[1].Time > 2 do
+            table.remove(CFrameHistory, 1)
+        end
+        
+        local currentPing = getPing()
+        local latencyDelay = math_clamp(currentPing / 1000, 0.03, 1.5)
+        local ghostCFrame = root.CFrame
+        for i = #CFrameHistory, 1, -1 do
+            if tick() - CFrameHistory[i].Time >= latencyDelay then
+                ghostCFrame = CFrameHistory[i].CFrame
+                break
+            end
+        end
+        updateDesyncGhost(ghostCFrame)
+    else
+        if GhostModel then GhostModel:Destroy(); GhostModel = nil end
+    end
+
+    if _G.DesyncImmunityEnabled and _G.DesyncImmunityActive then
+        setCharacterCanTouch(false)
+    end
+
+    if rangeChaseEnabled then
+        if not RangeVisualPart or RangeVisualPart.Parent == nil then
+            CreateRangeVisual()
+        end
+        if RangeVisualPart then
+            RangeVisualPart.Size = Vector3_new(0.2, rangeChaseValue * 2, rangeChaseValue * 2)
+            local groundPosition = root.Position - Vector3_new(0, 2.8, 0)
+            RangeVisualPart.CFrame = CFrame_new(groundPosition) * CFrame_Angles(0, 0, math_rad(90))
+        end
+    else
+        if RangeVisualPart then
+            pcall(function() RangeVisualPart:Destroy() end)
+            RangeVisualPart = nil
+        end
+    end
+
+    if hum.FloorMaterial == Enum.Material.Air and root.Velocity.Magnitude > 100 then 
+        root.Velocity = root.Velocity.Unit * 100 
+    end
+    if amIHolder then bombTimer = bombTimer + dt else bombTimer = 0 end
+
+    isSticking = false
+
+    if tick() - lastRaycastCheck >= raycastInterval then
+        if lockedTarget then isVisibleCached = canSeePlayerSticky(lockedTarget) end
+        lastRaycastCheck = tick()
+    end
+
+    if not lastHadBomb and amIHolder then
+        retreatTimer = 0
+        local minDist = math_huge
+        local bestTarget = nil
+        for _, p in ipairs(Players:GetPlayers()) do
+            if isValidTarget(p, true) then
+                local d = (root.Position - p.Character.HumanoidRootPart.Position).Magnitude
+                if d < minDist then 
+                    minDist = d
+                    bestTarget = p 
+                end
+            end
+        end
+        if bestTarget then 
+            lockedTarget = bestTarget
+            targetMemory = 2 
+        end 
+    end
+
+    if lockedTarget and not isValidTarget(lockedTarget, amIHolder) then 
+        lockedTarget = nil 
+    end
+    
+    if isVisibleCached then 
+        targetMemory = 1.2 
+    elseif targetMemory > 0 then 
+        targetMemory = targetMemory - dt 
+    end
+
+    if tick() - lastTargetSearch >= searchInterval then
+        local pList = Players:GetPlayers()
+        local minDist = math_huge; local best = nil; local closestDist = math_huge; local closestPlayer = nil
+        
+        if rangeChaseEnabled then
+            for _, p in pairs(pList) do
+                if isValidTarget(p, amIHolder) then
+                    local d = (root.Position - p.Character.HumanoidRootPart.Position).Magnitude
+                    if d <= rangeChaseValue and d < minDist then
+                        minDist = d
+                        best = p
+                    end
+                end
+            end
+            lockedTarget = best
+        else
+            for _, p in pairs(pList) do
+                if isValidTarget(p, amIHolder) then
+                    local d = (root.Position - p.Character.HumanoidRootPart.Position).Magnitude
+                    if d < closestDist then 
+                        closestDist = d
+                        closestPlayer = p 
+                    end
+                    
+                    if d < minDist then
+                        if canSeePlayerSticky(p) then 
+                            minDist = d
+                            best = p 
+                        end
+                    end
+                end
+            end
+            
+            if lockedTarget and isValidTarget(lockedTarget, amIHolder) and (targetMemory > 0 or isVisibleCached) then
+                if isVisibleCached then
+                    targetMemory = 1.2
+                end
+                
+                if hijackEnabled and closestPlayer and closestPlayer ~= lockedTarget then
+                    if closestDist <= hijackDistance then
+                        lockedTarget = closestPlayer
+                        targetMemory = 1.2
+                    end
+                end
+            else
+                if hijackEnabled and closestPlayer and closestDist <= hijackDistance then
+                    lockedTarget = closestPlayer
+                    targetMemory = 1.2
+                elseif best then
+                    lockedTarget = best
+                    targetMemory = 1.2
+                else
+                    lockedTarget = nil
+                end
+            end
+        end
+        lastTargetSearch = tick()
+    end
+
+    if lastHadBomb and not amIHolder then 
+        hum.WalkSpeed = 16
+        retreatTimer = _G.HJEnabled and 3.8 or 2.5
+        if _G.HJEnabled then task_spawn(function() hum:ChangeState(3); task_wait(0.4); hum:ChangeState(3) end) end
+        if autoWalkActive then
+            autoWalkRetreatTimer = 2.5
+        end
+    end
+
+    if autoPassEnabled and amIHolder and not isTweening then
+        local rootPos = root.Position
+        local bestTarget = nil
+        local minDist = math_huge
+        for _, p in pairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer and isAlive(p) and not isTeammate(p) and not hasBomb(p) then
+                local d = (rootPos - p.Character.HumanoidRootPart.Position).Magnitude
+                if d <= passMaxDistance and d < minDist then
+                    minDist = d
+                    bestTarget = p
+                end
+            end
+        end
+        if bestTarget then
+            teleportTween(bestTarget.Character.HumanoidRootPart)
+        end
+    end
+
+    if rangeChaseEnabled then
+        if lockedTarget and isAlive(lockedTarget) then
+            local tRoot = lockedTarget.Character.HumanoidRootPart
+            local targetPos = tRoot.Position
+            hum:MoveTo(targetPos)
+        end
+    elseif autoWalkActive then
+        local params = RaycastParams.new()
+        params.FilterDescendantsInstances = {LocalPlayer.Character, Camera}
+        params.FilterType = Enum.RaycastFilterType.Exclude
+
+        if amIHolder then
+            if lockedTarget and isAlive(lockedTarget) then
+                local tRoot = lockedTarget.Character.HumanoidRootPart; local dist = (root.Position - tRoot.Position).Magnitude
+                if dist <= 12 then hum.WalkSpeed = 25 else hum.WalkSpeed = 16 end
+                
+                local targetPos = tRoot.Position
+                local speed = 25
+                
+                local now = tick()
+                if now - lastAutoWalkRaycast >= 0.12 or currentMoveDir == nil then
+                    lastAutoWalkRaycast = now
+                    local moveDir = (targetPos - root.Position).Unit
+                    local rayOrigin = root.Position + Vector3_new(0, -1.2, 0)
+                    local raycastResult = Workspace:Raycast(rayOrigin, moveDir * 6, params)
+                    if raycastResult and raycastResult.Instance.CanCollide then
+                        local angles = {30, -30, 60, -60, 90, -90, 120, -120}
+                        for _, angle in ipairs(angles) do
+                            local worldAltDir = (CFrame_lookAt(root.Position, targetPos) * CFrame_Angles(0, math_rad(angle), 0)).LookVector
+                            local altRay = Workspace:Raycast(rayOrigin, worldAltDir * 6, params)
+                            if not altRay or not altRay.Instance.CanCollide then
+                                moveDir = worldAltDir
+                                break
+                            end
+                        end
+                    end
+                    currentMoveDir = moveDir
+                end
+                
+                local nextPos = root.Position + (currentMoveDir * speed * dt)
+                local targetY = root.Position.Y
+                
+                if hum.FloorMaterial ~= Enum.Material.Air then
+                    local groundRay = Workspace:Raycast(nextPos + Vector3_new(0, 5, 0), Vector3_new(0, -12, 0), params)
+                    if groundRay then
+                        targetY = groundRay.Position.Y + 3.0
+                    end
+                else
+                    targetY = root.Position.Y + (root.AssemblyLinearVelocity.Y * dt)
+                end
+                
+                root.CFrame = CFrame_new(Vector3_new(nextPos.X, targetY, nextPos.Z), Vector3_new(targetPos.X, targetY, targetPos.Z))
+                hum:Move(Vector3_new(0, 0, 0))
+            else
+                hum.WalkSpeed = 16
+            end
+        else
+            if followTypeMode == "Follow Only" then
+                if lockedTarget and isAlive(lockedTarget) then
+                    local tRoot = lockedTarget.Character.HumanoidRootPart
+                    hum:MoveTo(tRoot.Position)
+                else
+                    hum:Move(Vector3_new(0, 0, 0))
+                end
+            else 
+                local bombHolder = nil
+                for _, p in pairs(Players:GetPlayers()) do
+                    if p ~= LocalPlayer and isAlive(p) and hasBomb(p) then
+                        bombHolder = p
+                        break
+                    end
+                end
+                
+                if bombHolder then
+                    local targetPos = bombHolder.Character.HumanoidRootPart.Position
+                    local speed = autoWalkRetreatSpeed or 22
+                    
+                    local now = tick()
+                    if now - lastAutoWalkRaycast >= 0.12 or currentMoveDir == nil then
+                        lastAutoWalkRaycast = now
+                        local moveDir = (root.Position - targetPos).Unit
+                        local rayOrigin = root.Position + Vector3_new(0, -1.2, 0)
+                        local raycastResult = Workspace:Raycast(rayOrigin, moveDir * 6, params)
+                        if raycastResult and raycastResult.Instance.CanCollide then
+                            local angles = {30, -30, 60, -60, 90, -90, 120, -120}
+                            for _, angle in ipairs(angles) do
+                                local worldAltDir = (CFrame_lookAt(root.Position, root.Position + moveDir) * CFrame_Angles(0, math_rad(angle), 0)).LookVector
+                                local altRay = Workspace:Raycast(rayOrigin, worldAltDir * 6, params)
+                                if not altRay or not altRay.Instance.CanCollide then
+                                    moveDir = worldAltDir
+                                    break
+                                end
+                            end
+                        end
+                        currentMoveDir = moveDir
+                    end
+                    
+                    local nextPos = root.Position + (currentMoveDir * speed * dt)
+                    local targetY = root.Position.Y
+                    
+                    if hum.FloorMaterial ~= Enum.Material.Air then
+                        local groundRay = Workspace:Raycast(nextPos + Vector3_new(0, 5, 0), Vector3_new(0, -12, 0), params)
+                        if groundRay then
+                            targetY = groundRay.Position.Y + 3.0
+                        end
+                    else
+                        targetY = root.Position.Y + (root.AssemblyLinearVelocity.Y * dt)
+                    end
+                    
+                    root.CFrame = CFrame_new(Vector3_new(nextPos.X, targetY, nextPos.Z), Vector3_new(targetPos.X, targetY, targetPos.Z))
+                    hum:Move(Vector3_new(0, 0, 0))
+                else
+                    if lockedTarget and isAlive(lockedTarget) then
+                        local tRoot = lockedTarget.Character.HumanoidRootPart
+                        hum:MoveTo(root.Position + (root.Position - tRoot.Position).Unit * 22)
+                    end
+                end
+            end
+        end
+    else
+        if lockedTarget and isAlive(lockedTarget) then
+            local tRoot = lockedTarget.Character.HumanoidRootPart; local dist = (root.Position - tRoot.Position).Magnitude
+            if amIHolder and dist <= 12 then hum.WalkSpeed = 25 else hum.WalkSpeed = 16 end
+            
+            local shouldFollow = (followEnabled and followActive) or autoHoldActive
+            local targetPos = predictEnabled and (tRoot.Position + (tRoot.Velocity * 0.13)) or tRoot.Position
+            
+            if shouldFollow then
+                if followTypeMode == "Follow Only" then
+                    hum:MoveTo(targetPos)
+                else 
+                    if retreatTimer <= 0 then 
+                        hum:MoveTo(targetPos) 
+                    else
+                        retreatTimer = retreatTimer - dt
+                        hum:MoveTo(root.Position + (root.Position - tRoot.Position).Unit * 22)
+                    end
+                end
+            elseif lastShouldFollow then
+                hum:Move(Vector3_new(0, 0, 0))
+            end
+            lastShouldFollow = shouldFollow
+        else 
+            hum.WalkSpeed = 16 
+            if lastShouldFollow then
+                hum:Move(Vector3_new(0, 0, 0))
+                lastShouldFollow = false
+            end
+        end
+    end
+
+    if flickActive and amIHolder and isAlive(lockedTarget) and (root.Position - lockedTarget.Character.HumanoidRootPart.Position).Magnitude <= 4 then
+        local flickMode = _G.FlickTargetMode or "Camera Only"
+        
+        if flickMode == "Camera Only" or flickMode == "Both" then
+            local str = flickStrength or 45
+            Camera.CFrame = Camera.CFrame * CFrame_Angles(math_rad(math_random(-str/2, str/2)), math_rad(math_random(-str, str)), 0)
+        end
+        
+        if flickMode == "Character Only" or flickMode == "Both" then
+            local charStr = _G.CharFlickStrength or 45
+            root.CFrame = root.CFrame * CFrame_Angles(0, math_rad(math_random(-charStr, charStr)), 0)
+        end
+    end
+
+    local needsFacing = false
+    local lookDir = nil
+
+    if isAlive(lockedTarget) then
+        local targetPos = lockedTarget.Character.HumanoidRootPart.Position
+        local flatTargetPos = Vector3_new(targetPos.X, root.Position.Y, targetPos.Z)
+        
+        if _G.CamlockEnabled and _G.CamlockActive then
+            needsFacing = true
+            if amIHolder then
+                lookDir = flatTargetPos
+            else
+                lookDir = root.Position + (root.Position - flatTargetPos).Unit
+            end
+        elseif autoHoldActive and amIHolder then
+            needsFacing = true
+            local remaining = getBombTime()
+            if remaining and remaining <= 1.05 then
+                lookDir = flatTargetPos
+            else
+                lookDir = root.Position + (root.Position - flatTargetPos).Unit
+            end
+        end
+    end
+
+    if needsFacing and lookDir then
+        hum.AutoRotate = false
+        root.CFrame = root.CFrame:Lerp(CFrame_new(root.Position, lookDir), 0.3)
+    else
+        hum.AutoRotate = true
+    end
+
+    if canWallJump and (tick() - lastWallHopTime >= 0.18) then
+        if wallhopEnabled and wallhopActive and wallhopMode == "Automatic" then
+            performWallhop(wallhopType)
+        end
+    end
+
+    lastHadBomb = amIHolder
+end))
+
+-- STRETCH RESOLUTION RENDER LOOP
+SafeConnect(RunService.RenderStepped, function()
+    if _G.ResolutionEnabled and _G.ResolutionValue ~= 1.00 then
+        Camera.CFrame = Camera.CFrame * CFrame_new(0, 0, 0, 1, 0, 0, 0, _G.ResolutionValue, 0, 0, 0, 1)
+    end
+end)
+
+-- WALLHOP & MULTI-JUMP CONNECTOR (PREMIUM IMPLEMENTATION)
+local JumpRequestConnection = UserInputService.JumpRequest:Connect(function()
+    isSticking = false 
+
+    local char = LocalPlayer.Character
+    if not char then return end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    local r_top = char:FindFirstChild("HumanoidRootPart")
+    if not hum or not r_top then return end
+
+    if _G.WallhopEnabled and _G.WallhopActive and _G.WallhopMode == "Manual" then
+        performWallhop(_G.WallhopType)
+    end
+
+    if _G.InfJumpEnabled and not jumpDebounce then
+        jumpDebounce = true
+        if hum.FloorMaterial == Enum.Material.Air then
+            if _G.CurrentJumpCount < _G.MaxJumpCount - 1 then
+                _G.CurrentJumpCount = _G.CurrentJumpCount + 1
+                hum:ChangeState(Enum.HumanoidStateType.Jumping)
+            end
+        else
+            _G.CurrentJumpCount = 0
+            hum:ChangeState(Enum.HumanoidStateType.Jumping)
+        end
+        task_spawn(function()
+            task_wait(0.2)
+            jumpDebounce = false
+        end)
+    end
+end)
+table.insert(_G.LouisConnections, JumpRequestConnection)
+
+-- ========================================================
+-- [[ MAIN MENU STRUCTURE ]]
+-- ========================================================
+local Window = Library:CreateWindow("LOUIS TBD PREMIUM EDITION", "discord.gg/xhxMeyzana")
+Window:BindToggleKey(Keybinds.UIToggle)
+
+Library:Notify("LOUIS HUB PREMIUM EDITION INSTANTIATED", "Press UI Menu Key to show or hide Main UI.", 4)
+
+-- --- TAB 1: WELCOME (LUCIDE ICON: "home") ---
+local TabMain = Window:CreateTab("Welcome", "home")
+TabMain:CreateParagraph("Welcome!", "Hello " .. LocalPlayer.Name .. "!\nThank you for executing Louis TBD Premium Edition.")
+TabMain:CreateParagraph("UI Instructions", "Keybind to open/hide menu: UI Toggle Key\nYou can toggle external buttons from settings.")
+TabMain:CreateParagraph("Official Community", "Join our Discord server to get the latest update information!")
+
+TabMain:CreateButton("Copy Discord Server Link", function()
+    if setclipboard then
+        setclipboard("https://discord.gg/xhxMeyzana")
+        Library:Notify("Discord Link", "Discord link copied successfully to your clipboard!", 2)
+    else
+        Library:Notify("Error", "Your exploit does not support clipboard copying.", 2.5)
+    end
+end)
+
+TabMain:CreateButton("Activate Potato Graphics Optimization", function()
+    ApplyPotato()
+    Library:Notify("Potato Mode", "Graphics optimized successfully!", 3)
+end)
+
+-- --- TAB 2: COMBAT (LUCIDE ICON: "swords") ---
+local TabCombat = Window:CreateTab("Combat", "swords")
+
+TabCombat:CreateParagraph("Auto Chase & Walk Controls", "Configure automated player tracking, prediction systems, and movement paths.")
+
+FollowToggle = TabCombat:CreateToggle("Enable Follow System", Config.FollowEnabled, "FollowEnabled", function(state)
+    _G.FollowEnabled = state
+    _G.FollowActive = state 
+    Config.FollowEnabled = state
+    SaveConfig()
+    SafeSetVisible(_G.ExtFollowBtn, state)
+    if state then
+        SafeSetText(_G.ExtFollowBtn, "FOLLOWING")
+    else
+        SafeSetText(_G.ExtFollowBtn, "AUTO FOLLOW")
+    end
+end)
+
+TabCombat:CreateToggle("Predict Coordinates", Config.PredictEnabled, "PredictEnabled", function(state)
+    _G.PredictEnabled = state
+    Config.PredictEnabled = state
+    SaveConfig()
+end)
+
+TabCombat:CreateToggle("Enable Auto Walk System", Config.AutoWalkEnabled, "AutoWalkEnabled", function(state)
+    _G.AutoWalkEnabled = state
+    _G.AutoWalkActive = state 
+    Config.AutoWalkEnabled = state
+    SaveConfig()
+    SafeSetVisible(_G.ExtAutoWalkBtn, state)
+    if state then
+        SafeSetText(_G.ExtAutoWalkBtn, "WALKING")
+    else
+        SafeSetText(_G.ExtAutoWalkBtn, "AUTO WALK")
+    end
+end)
+
+TabCombat:CreateSlider("Auto Walk Retreat Speed", 10, 50, Config.AutoWalkRetreatSpeed, "AutoWalkRetreatSpeed", function(val)
+    _G.AutoWalkRetreatSpeed = val
+    Config.AutoWalkRetreatSpeed = val
+    SaveConfig()
+end)
+
+TabCombat:CreateDropdown("Follow & Walk Mode", {"Follow + Retreat", "Follow Only"}, Config.FollowTypeMode, "FollowTypeMode", function(val)
+    _G.FollowTypeMode = val
+    Config.FollowTypeMode = val
+    SaveConfig()
+end)
+
+TabCombat:CreateParagraph("Target Hijack Controls", "Locks onto players automatically. If enabled, it allows you to dynamically shift your active follow target to any nearby opponent who enters your specified radius.")
+
+TabCombat:CreateToggle("Enable Target Hijacking", Config.HijackEnabled, "HijackEnabled", function(state)
+    _G.HijackEnabled = state
+    Config.HijackEnabled = state
+    SaveConfig()
+end)
+
+TabCombat:CreateSlider("Hijack Override Distance (Studs)", 1, 100, Config.HijackDistance, "HijackDistance", function(val)
+    _G.HijackDistance = val
+    Config.HijackDistance = val
+    SaveConfig()
+end)
+
+TabCombat:CreateParagraph("Automatic Bomb Passing", "Instantly transitions to a target player, hands over the bomb, and safely returns back.")
+
+TabCombat:CreateToggle("Enable Auto Pass Bomb", Config.AutoPassEnabled, "AutoPassEnabled", function(state)
+    _G.AutoPassEnabled = state
+    Config.AutoPassEnabled = state
+    SaveConfig()
+end)
+
+TabCombat:CreateDropdown("Pass Target Mode", {"Without Bomb", "With Bomb"}, Config.PassTargetMode, "PassTargetMode", function(val)
+    _G.PassTargetMode = val
+    Config.PassTargetMode = val
+    SaveConfig()
+end)
+
+TabCombat:CreateSlider("Pass Max Distance (Studs)", 1, 200, Config.PassMaxDistance, "PassMaxDistance", function(val)
+    _G.PassMaxDistance = val
+    Config.PassMaxDistance = val
+    SaveConfig()
+end)
+
+TabCombat:CreateToggle("Show Manual Pass Button [PASS]", Config.PassExternalVisible, "PassExternalVisible", function(state)
+    _G.PassExternalVisible = state
+    Config.PassExternalVisible = state
+    SaveConfig()
+    SafeSetVisible(_G.ExtPassBtn, state)
+end)
+
+TabCombat:CreateButton("Manual Trigger Pass Bomb Now", function()
+    triggerManualPass()
+end)
+
+TabCombat:CreateParagraph("Range Area Chase System", "Automatically chases any players who enter your configured visual boundaries.")
+
+TabCombat:CreateToggle("Enable Range Area Chase", Config.RangeChaseEnabled, "RangeChaseEnabled", function(state)
+    _G.RangeChaseEnabled = state
+    Config.RangeChaseEnabled = state
+    SaveConfig()
+    SafeSetVisible(_G.ExtRangeChaseBtn, state)
+    if state then
+        SafeSetText(_G.ExtRangeChaseBtn, "CHASING")
+    else
+        SafeSetText(_G.ExtRangeChaseBtn, "RANGE CHASE")
+    end
+end)
+
+TabCombat:CreateSlider("Chase Range (Studs)", 10, 150, Config.RangeChaseValue, "RangeChaseValue", function(val)
+    _G.RangeChaseValue = val
+    Config.RangeChaseValue = val
+    SaveConfig()
+end)
+
+TabCombat:CreateParagraph("Flick & Hold Controls", "Manipulate camera/character behaviors when holding the bomb or approaching opponents.")
+
+TabCombat:CreateToggle("Enable Flick System", Config.FlickEnabled, "FlickEnabled", function(state)
+    _G.FlickEnabled = state
+    _G.FlickActive = state 
+    Config.FlickEnabled = state
+    SaveConfig()
+    SafeSetVisible(_G.ExtFlickBtn, state)
+    if state then
+        SafeSetText(_G.ExtFlickBtn, "FLICKING")
+    else
+        SafeSetText(_G.ExtFlickBtn, "FLICK")
+    end
+end)
+
+TabCombat:CreateDropdown("Flick Target Mode", {"Camera Only", "Character Only", "Both"}, Config.FlickTargetMode, "FlickTargetMode", function(val)
+    _G.FlickTargetMode = val
+    Config.FlickTargetMode = val
+    SaveConfig()
+end)
+
+TabCombat:CreateSlider("Character Flick Strength (Degrees)", 5, 180, Config.CharFlickStrength, "CharFlickStrength", function(val)
+    _G.CharFlickStrength = val
+    Config.CharFlickStrength = val
+    SaveConfig()
+end)
+
+TabCombat:CreateSlider("Camera Flick Strength (Degrees)", 5, 90, Config.FlickStrength, "FlickStrength", function(val)
+    _G.FlickStrength = val
+    Config.FlickStrength = val
+    SaveConfig()
+end)
+
+TabCombat:CreateToggle("Enable Auto Hold Bomb", Config.AutoHoldEnabled, "AutoHoldEnabled", function(state)
+    _G.AutoHoldEnabled = state
+    _G.AutoHoldActive = state 
+    Config.AutoHoldEnabled = state
+    SaveConfig()
+    SafeSetVisible(_G.ExtHoldBtn, state)
+    if state then
+        SafeSetText(_G.ExtHoldBtn, "HOLDING")
+    else
+        SafeSetText(_G.ExtHoldBtn, "HOLD BOMB")
+    end
+end)
+
+TabCombat:CreateParagraph("Teleport Walk (TPWalk)", "Execute step-by-step vector teleports to alter walkspeed limits.")
+
+TabCombat:CreateToggle("Enable TPWalk Speed", Config.TPWalkEnabled, "TPWalkEnabled", function(state)
+    _G.TPWalkEnabled = state
+    Config.TPWalkEnabled = state
+    SaveConfig()
+end)
+
+TabCombat:CreateSlider("TPWalk Speed Scale", 1, 100, Config.TPWalkSpeed, "TPWalkSpeed", function(val)
+    _G.TPWalkSpeed = val
+    Config.TPWalkSpeed = val
+    SaveConfig()
+end)
+
+TabCombat:CreateParagraph("Replication Desync Utilities", "Network position replication modifications to bypass client touch interactions.")
+
+TabCombat:CreateToggle("Aetherial Desync Shield", Config.DesyncImmunityEnabled, "DesyncImmunityEnabled", function(state)
+    _G.DesyncImmunityEnabled = state
+    _G.DesyncImmunityActive = state
+    Config.DesyncImmunityEnabled = state
+    Config.DesyncImmunityActive = state
+    SaveConfig()
+    SafeSetVisible(_G.ExtDesyncImmunityBtn, state)
+    setCharacterCanTouch(not state)
+    if state then
+        SafeSetText(_G.ExtDesyncImmunityBtn, "SHIELD [ON]")
+    else
+        SafeSetText(_G.ExtDesyncImmunityBtn, "DESYNC SHIELD")
+    end
+end)
+
+TabCombat:CreateParagraph("Range Hitbox Expander (Local Area Bounds)", "Locally displays physical boundaries representing your custom contact radius.")
+
+TabCombat:CreateToggle("Enable Opponents Hitbox Expander", Config.LocalHitboxEnabled, "LocalHitboxEnabled", function(state)
+    _G.LocalHitboxEnabled = state
+    Config.LocalHitboxEnabled = state
+    SaveConfig()
+    pcall(updatePlayersHitboxes)
+end)
+
+TabCombat:CreateToggle("Show Hitbox Outlines (Visual)", Config.HitboxVisualEnabled, "HitboxVisualEnabled", function(state)
+    _G.HitboxVisualEnabled = state
+    Config.HitboxVisualEnabled = state
+    SaveConfig()
+    pcall(updatePlayersHitboxes)
+end)
+
+TabCombat:CreateDropdown("Hitbox Range Shape", {"Cylinder", "Sphere", "Block", "Wedge"}, Config.HitboxShape, "HitboxShape", function(val)
+    _G.HitboxShape = val
+    Config.HitboxShape = val
+    SaveConfig()
+    pcall(updatePlayersHitboxes)
+end)
+
+TabCombat:CreateSlider("Hitbox Range Size (Studs)", 1, 20, Config.LocalHitboxSize, "LocalHitboxSize", function(val)
+    _G.LocalHitboxSize = val
+    Config.LocalHitboxSize = val
+    SaveConfig()
+    pcall(updatePlayersHitboxes)
+end)
+
+TabCombat:CreateSlider("Teleport Hold Duration (ms)", 1, 100, Config.HitboxTeleportDelay, "HitboxTeleportDelay", function(val)
+    _G.HitboxTeleportDelay = val / 1000
+    Config.HitboxTeleportDelay = val
+    SaveConfig()
+    task_defer(function()
+        updateSliderLabelSafe(val)
+    end)
+end)
+task_defer(function()
+    updateSliderLabelSafe(Config.HitboxTeleportDelay) 
+end)
+
+TabCombat:CreateParagraph("Trip Fall Physics", "Safely trips your character to slide stably across flat surfaces.")
+
+TabCombat:CreateToggle("Enable Trip Fall", Config.TripEnabled, "TripEnabled", function(state)
+    _G.TripEnabled = state
+    Config.TripEnabled = state
+    SaveConfig()
+    ApplyTrip(_G.TripEnabled)
+    SafeSetVisible(_G.ExtTripBtn, state)
+    if state then
+        SafeSetText(_G.ExtTripBtn, "TRIPPED")
+    else
+        SafeSetText(_G.ExtTripBtn, "TRIP FALL")
+    end
+end)
+
+TabCombat:CreateParagraph("Freeze System", "Freeze your character locally in place.")
+
+TabCombat:CreateToggle("Enable Freeze System", Config.FreezeEnabled, "FreezeEnabled", function(state)
+    _G.FreezeEnabled = state
+    Config.FreezeEnabled = state
+    SaveConfig()
+    SafeSetVisible(_G.ExtFreezeBtn, state)
+    if not state then
+        pcall(function()
+            if isFreezing then
+                stopFreeze()
+            end
+        end)
+    end
+end)
+
+TabCombat:CreateParagraph("Infinite Jump", "Jump freely in mid-air with limit constraint.")
+
+TabCombat:CreateToggle("Infinite Jump Toggle", Config.InfJumpEnabled, "InfJumpEnabled", function(state)
+    _G.InfJumpEnabled = state
+    Config.InfJumpEnabled = state
+    SaveConfig()
+end)
+
+TabCombat:CreateSlider("Maximum Jump Air-Count", 2, 10, Config.MaxJumpCount, "MaxJumpCount", function(val)
+    _G.MaxJumpCount = val
+    Config.MaxJumpCount = val
+    SaveConfig()
+end)
+
+-- --- TAB 3: VISUALS (LUCIDE ICON: "eye") ---
+local TabVisuals = Window:CreateTab("Visuals", "eye")
+
+TabVisuals:CreateParagraph("Player ESP Highlights", "Highlights opponents and teammates through solid map geometry.")
+
+TabVisuals:CreateToggle("Enable Player ESP", Config.ESPEnabled, "ESPEnabled", function(state)
+    _G.ESPEnabled = state
+    Config.ESPEnabled = state
+    SaveConfig()
+end)
+
+TabVisuals:CreateParagraph("Network Latency Visualizer", "Visualize your server-side position delay replica.")
+
+TabVisuals:CreateToggle("Desync Ghost Visualizer", Config.DesyncVisualEnabled, "DesyncVisualEnabled", function(state)
+    _G.DesyncVisualEnabled = state
+    Config.DesyncVisualEnabled = state
+    SaveConfig()
+    if not state then
+        if GhostModel then GhostModel:Destroy(); GhostModel = nil end
+    end
+end)
+
+TabVisuals:CreateParagraph("Record Protection & Cosmetics (Local)", "Change your character's visuals locally when recording.")
+
+TabVisuals:CreateButton("Randomize Avatar (Client)", function()
+    ApplyRandomAvatar()
+end)
+
+TabVisuals:CreateButton("Apply FE Korblox & Headless", function()
+    isHeadlessActive = true
+    isKorbloxActive = true
+    ApplyHeadless()
+    ApplyKorblox()
+    Library:Notify("Visuals applied", "FE Headless & Korblox successfully loaded locally!", 2)
+end)
+
+TabVisuals:CreateParagraph("Camera & Resolution Scaling", "Manipulate field of view and resolution stretch scale.")
+
+TabVisuals:CreateToggle("FOV Override Toggle", Config.FOVEnabled, "FOVEnabled", function(state)
+    _G.FOVEnabled = state
+    Config.FOVEnabled = state
+    SaveConfig()
+    if not state then
+        Camera.FieldOfView = 70
+    end
+end)
+
+TabVisuals:CreateSlider("Field Of View Value", 1, 200, Config.FOVValue, "FOVValue", function(val)
+    _G.FOVValue = val
+    Config.FOVValue = val
+    SaveConfig()
+end)
+
+TabVisuals:CreateToggle("Stretch Resolution Toggle", Config.ResolutionEnabled, "ResolutionEnabled", function(state)
+    _G.ResolutionEnabled = state
+    Config.ResolutionEnabled = state
+    SaveConfig()
+end)
+
+TabVisuals:CreateSlider("Stretch Resolution Scale", 1, 20, Config.ResolutionValue, "ResolutionValue", function(val)
+    _G.ResolutionValue = val / 10
+    Config.ResolutionValue = val
+    SaveConfig()
+end)
+
+-- --- TAB 4: CUSTOM CROSSHAIRS (LUCIDE ICON: "crosshair") ---
+local TabCrosshair = Window:CreateTab("Custom Crosshairs", "crosshair")
+
+TabCrosshair:CreateToggle("Enable Custom Crosshair", false, "CustomCrosshairEnabled", function(state)
+    _G.CrosshairSettings.Enabled = state
+
+    if state and not _G.CrosshairLoaded_2 then
+        _G.CrosshairLoaded_2 = true
+        task_spawn(function()
+            local url = "https://raw.githubusercontent.com/nazumirui5-oss/Ui-Library/refs/heads/main/crosshair.lua"
+            local success, err = pcall(function()
+                loadstring(game:HttpGet(url))()
+            end)
+            if not success then
+                _G.CrosshairLoaded_2 = false
+                Library:Notify("Crosshair Error", "Failed to download crosshair module.", 3)
+            end
+        end)
+    end
+end)
+
+TabCrosshair:CreateToggle("Show Only When Shift Lock is On", false, "CrosshairOnlyShiftLock", function(state)
+    _G.CrosshairSettings.OnlyShiftLock = state
+end)
+
+TabCrosshair:CreateToggle("Hide Roblox Default Cursor", true, "CrosshairHideDefaultCursor", function(state)
+    _G.CrosshairSettings.HideDefaultCursor = state
+end)
+
+TabCrosshair:CreateDropdown("Crosshair Style", {"Cross", "T-Shape", "Diamond", "Circle", "Dot", "Image"}, "Cross", "CrosshairStyle", function(selected)
+    _G.CrosshairSettings.Style = selected
+end)
+
+TabCrosshair:CreateDropdown("Select Preset Image ID", PresetNames, PresetNames[1], "CrosshairPresetImage", function(selectedPreset)
+    local cleanId = selectedPreset:match("(%d+)%)") 
+    if cleanId then
+        _G.CrosshairSettings.ImageId = cleanId
+    end
+end)
+
+TabCrosshair:CreateTextBox("Custom Image ID", "Enter Image Asset ID manually...", "CrosshairCustomImage", function(text)
+    local cleanId = text:gsub("%D", "")
+    if cleanId ~= "" then
+        _G.CrosshairSettings.ImageId = cleanId
+        Library:Notify("Crosshair ID", "ID updated manually to: " .. cleanId, 1.5)
+    end
+end)
+
+TabCrosshair:CreateDropdown("Crosshair Color Preset", {"Green (Neon)", "Red", "Blue", "White", "Yellow", "Cyan", "Pink"}, "Green (Neon)", "CrosshairColorPreset", function(selectedName)
+    local targetColor = CrosshairColorPresets[selectedName]
+    if targetColor then
+        _G.CrosshairSettings.Color = targetColor
+    end
+end)
+
+TabCrosshair:CreateToggle("Rainbow Crosshair Effect", false, "CrosshairRainbow", function(state)
+    _G.CrosshairSettings.Rainbow = state
+end)
+
+TabCrosshair:CreateSlider("Crosshair Size / Radius", 2, 35, 10, "CrosshairSize", function(val)
+    _G.CrosshairSettings.Size = val
+end)
+
+TabCrosshair:CreateSlider("Crosshair Gap Size", 0, 25, 5, "CrosshairGap", function(val)
+    _G.CrosshairSettings.Gap = val
+end)
+
+TabCrosshair:CreateSlider("Crosshair Thickness", 1, 6, 2, "CrosshairThickness", function(val)
+    _G.CrosshairSettings.Thickness = val / 1.3
+end)
+
+TabCrosshair:CreateParagraph("Crosshair Rotation Controls", "Adjust manual rotation angle or enable Auto-Spin mode for all styles.")
+
+TabCrosshair:CreateSlider("Manual Rotation Angle", 0, 360, 0, "CrosshairRotation", function(val)
+    _G.CrosshairSettings.Rotation = val
+end)
+
+TabCrosshair:CreateToggle("Auto-Spin Crosshair", false, "CrosshairAutoSpin", function(state)
+    _G.CrosshairSettings.AutoSpin = state
+end)
+
+TabCrosshair:CreateSlider("Auto-Spin Speed", 10, 200, 50, "CrosshairSpinSpeed", function(val)
+    _G.CrosshairSettings.SpinSpeed = val
+end)
+
+-- --- TAB 5: PREMIUM (LUCIDE ICON: "crown" - UNLOCKED FOR VIP) ---
+TabPremium = Window:CreateTab("Premium", "crown")
+
+-- FULL BODY VISUAL CLONE HITBOX CONTROLS
+TabPremium:CreateParagraph("Visual Clone & Full Body Hitbox", "Expands specific body part hitboxes while rendering realistic client-side visual clones with real character textures.")
+
+TabPremium:CreateToggle("Enable Full Body Visual Hitbox", Config.VisualHitboxEnabled, "VisualHitboxEnabled", function(state)
+    _G.VisualHitboxEnabled = state
+    Config.VisualHitboxEnabled = state
+    SaveConfig()
+    ResetAllVisualHitboxes()
+    Library:Notify("Visual Hitbox", "Status: " .. (state and "ENABLED" or "DISABLED"), 1.5)
+end)
+
+TabPremium:CreateToggle("Enable Hitbox Range Area", Config.VisualHitboxRangeEnabled, "VisualHitboxRangeEnabled", function(state)
+    _G.VisualHitboxRangeEnabled = state
+    Config.VisualHitboxRangeEnabled = state
+    SaveConfig()
+    ResetAllVisualHitboxes()
+    Library:Notify("Hitbox Range Area", "Status: " .. (state and "ENABLED" or "DISABLED"), 1.5)
+end)
+
+TabPremium:CreateDropdown("Hitbox Range Shape", {"Cylinder", "Sphere", "Block", "Wedge"}, Config.VisualHitboxRangeShape, "VisualHitboxRangeShape", function(val)
+    _G.VisualHitboxRangeShape = val
+    Config.VisualHitboxRangeShape = val
+    SaveConfig()
+    ResetAllVisualHitboxes()
+end)
+
+TabPremium:CreateSlider("Hitbox Range Distance (Studs)", 10, 150, Config.VisualHitboxRangeDistance, "VisualHitboxRangeDistance", function(val)
+    _G.VisualHitboxRangeDistance = val
+    Config.VisualHitboxRangeDistance = val
+    SaveConfig()
+end)
+
+TabPremium:CreateToggle("Hide Range Area Visual", Config.VisualHitboxHideRangeVisual, "VisualHitboxHideRangeVisual", function(state)
+    _G.VisualHitboxHideRangeVisual = state
+    Config.VisualHitboxHideRangeVisual = state
+    SaveConfig()
+    Library:Notify("Range Area Visual", "Visual effect: " .. (state and "HIDDEN" or "VISIBLE"), 1.5)
+end)
+
+TabPremium:CreateSlider("Head Hitbox Size", 1, 40, Config.HeadHitboxSize, "HeadHitboxSize", function(val)
+    _G.HeadHitboxSize = val
+    Config.HeadHitboxSize = val
+    SaveConfig()
+end)
+
+TabPremium:CreateSlider("Torso Hitbox Size", 1, 40, Config.TorsoHitboxSize, "TorsoHitboxSize", function(val)
+    _G.TorsoHitboxSize = val
+    Config.TorsoHitboxSize = val
+    SaveConfig()
+end)
+
+TabPremium:CreateSlider("Arms Hitbox Size", 1, 40, Config.ArmsHitboxSize, "ArmsHitboxSize", function(val)
+    _G.ArmsHitboxSize = val
+    Config.ArmsHitboxSize = val
+    SaveConfig()
+end)
+
+TabPremium:CreateSlider("Legs Hitbox Size", 1, 40, Config.LegsHitboxSize, "LegsHitboxSize", function(val)
+    _G.LegsHitboxSize = val
+    Config.LegsHitboxSize = val
+    SaveConfig()
+end)
+
+-- ========================================================
+-- [[ DYNAMIC CUSTOM FLINGS LAYOUT & VISIBILITY CONTROLS ]]
+-- ========================================================
+TabPremium:CreateParagraph("Custom Fling Coordinates", "Configure custom coordinate flings. Clicking a button below toggles its external floating button on your screen.")
+
+TabPremium:CreateToggle("Enable Custom Paths", false, "CustomPathsEnabled", function(state)
+    _G.CustomPathsEnabled = state
+    setupPathButtons()
+    Library:Notify("Custom Paths", "Custom paths feature: " .. (state and "ENABLED" or "DISABLED"), 2)
+end)
+
+_G.FlingSpeedMultiplier = 5.0
+TabPremium:CreateSlider("Fling Speed Multiplier", 1, 100, 50, "FlingSpeedMultiplier", function(val)
+    _G.FlingSpeedMultiplier = val / 10
+end)
+
+TabPremium:CreateParagraph("Fling Activation Panel", "Click a button below to show/hide its screen button. Once visible, click the screen button to trigger the fling.")
+
+for _, pathInfo in ipairs(FlingPaths) do
+    local currentInfo = pathInfo
+    TabPremium:CreateButton(currentInfo.display:upper(), function()
+        local currentState = ExternalButtonStates[currentInfo.id] or false
+        local newState = not currentState
+        ExternalButtonStates[currentInfo.id] = newState
+
+        -- Update the external button visibility
+        local extBtn = PathButtons[currentInfo.id]
+        if extBtn then
+            -- Only show if the master toggle is also enabled
+            if _G.CustomPathsEnabled then
+                SafeSetVisible(extBtn, newState)
+            end
+        end
+
+        if newState then
+            if _G.CustomPathsEnabled then
+                Library:Notify("Custom Paths", currentInfo.display .. " button is now VISIBLE on screen.", 1.5)
+            else
+                Library:Notify("Custom Paths", currentInfo.display .. " button is enabled, but turn on 'Enable Custom Paths' to show it on screen.", 2.5)
+            end
+        else
+            Library:Notify("Custom Paths", currentInfo.display .. " button is now HIDDEN.", 1.5)
+        end
+    end)
+end
+
+TabPremium:CreateParagraph("Camlock Targeting Alignment", "Enforces directional locking relative to your current target.")
+
+TabPremium:CreateToggle("Camlock", Config.CamlockEnabled, "CamlockEnabled", function(state)
+    _G.CamlockEnabled = state
+    _G.CamlockActive = state
+    Config.CamlockEnabled = state
+    Config.CamlockActive = state
+    SaveConfig()
+    SafeSetVisible(_G.ExtCamlockBtn, state)
+    if state then
+        SafeSetText(_G.ExtCamlockBtn, "CAMLOCK [ON]")
+    else
+        SafeSetText(_G.ExtCamlockBtn, "CAMLOCK")
+    end
+end)
+
+TabPremium:CreateParagraph("Wallhop Consolidated Panel", "Scales walls and executes direction tilts seamlessly.")
+
+WallhopMainToggle = TabPremium:CreateToggle("Enable Wallhop System", Config.WallhopEnabled, "WallhopEnabled", function(state)
+    _G.WallhopEnabled = state
+    _G.WallhopActive = state
+    Config.WallhopEnabled = state
+    Config.WallhopActive = state
+    SaveConfig()
+    updateWallhopButtonsSync()
+    Library:Notify("Wallhop System", "Wallhop Master Toggle: " .. (state and "ENABLED" or "DISABLED"), 2.0)
+end)
+
+TabPremium:CreateToggle("Enable Stud (Raycast) Detection", Config.WallhopStudEnabled, "WallhopStudEnabled", function(state)
+    _G.WallhopStudEnabled = state
+    Config.WallhopStudEnabled = state
+    SaveConfig()
+    Library:Notify("Wallhop Detection", "Stud (Raycast) Detection: " .. (state and "ENABLED" or "DISABLED"), 2.0)
+end)
+
+WallhopModeDropdown = TabPremium:CreateDropdown("Wallhop Mode", {"Manual", "Automatic"}, Config.WallhopMode, "WallhopMode", function(val)
+    _G.WallhopMode = val
+    Config.WallhopMode = val
+    SaveConfig()
+    Library:Notify("Wallhop System", "Wallhop Mode changed to: " .. val, 2.0)
+end)
+
+WallhopTypeDropdown = TabPremium:CreateDropdown("Wallhop Type", {"Normal", "Instant", "Ultra"}, Config.WallhopType, "WallhopType", function(val)
+    _G.WallhopType = val
+    Config.WallhopType = val
+    SaveConfig()
+    updateWallhopButtonsSync()
+    Library:Notify("Wallhop System", "Wallhop Type changed to: " .. val, 2.0)
+end)
+
+TabPremium:CreateDropdown("Wallhop Detection Mode", {"Raycast Only", "Bounding Box", "Hybrid"}, Config.WallhopDetectionMode, "WallhopDetectionMode", function(val)
+    _G.WallhopDetectionMode = val
+    Config.WallhopDetectionMode = val
+    SaveConfig()
+    Library:Notify("Wallhop Detection", "Mode set to: " .. val, 2.0)
+end)
+
+TabPremium:CreateDropdown("Wallhop Action Style", {"Default", "Front-to-Back Flick", "Back-to-Front Flick"}, Config.WallhopFlickMode, "WallhopFlickMode", function(val)
+    _G.WallhopFlickMode = val
+    Config.WallhopFlickMode = val
+    SaveConfig()
+    Library:Notify("Wallhop Action", "Style set to: " .. val, 2.0)
+end)
+
+TabPremium:CreateSlider("Wallhop Distance Range (Studs)", 1, 15, Config.WH_Distance, "WH_Distance", function(val)
+    _G.WallHopDist = val
+    Config.WH_Distance = val
+    SaveConfig()
+end)
+
+TabPremium:CreateParagraph("Wallhop Explanation & Guidelines", 
+    "Modes:\n" ..
+    "• Manual: Executes a wallhop only when manually pressing Spacebar next to a wall.\n" ..
+    "• Automatic: Instantly and continuously launches you upwards while in mid-air near walls without manual inputs.\n\n" ..
+    "Types:\n" ..
+    "• Normal: Generates a classical, physics-based rotation on the local character's root model.\n" ..
+    "• Instant: Generates a sharp CFrame camera angle tilt/flick instead of rotating physically.\n" ..
+    "• Ultra: Combines both Normal and Instant styles dynamically. When Shift Lock is active, Instant style is automatically triggered. When Shift Lock is inactive, Normal style is triggered.\n\n" ..
+    "Action Styles:\n" ..
+    "• Default: standard jump/rotation movement.\n" ..
+    "• Front-to-Back Flick: Faces forward relative to movement/camera first, then immediately forces character facing backward.\n" ..
+    "• Back-to-Front Flick: Faces backward first, then immediately forces character facing forward after a microsecond delay.")
+
+-- Loadstring script attachment (Bot Walk System) added dynamically at the bottom of Premium Tab
+TabPremium:CreateButton("Bot Walk System", function()
+    local success, err = pcall(function()
+        loadstring(game:HttpGet("https://raw.githubusercontent.com/gamerlatahzan-design/SSLH-SourceCode-/main/SourceCodePathFinder.lua"))()
+    end)
+    if success then
+        Library:Notify("Bot Walk System", "Bot Walk System loaded successfully!", 3)
+    else
+        Library:Notify("Bot Walk System Error", "Failed to load script: " .. tostring(err), 3)
+    end
+end)
+
+-- --- TAB 6: KEYBIND SETTINGS (LUCIDE ICON: "keyboard") ---
+local TabKeybinds = Window:CreateTab("Keybind Settings", "keyboard")
+TabKeybinds:CreateParagraph("Custom Keybind System", "Type the KeyCode name exactly to bind actions. Set to 'None' to clear.")
+
+local function RegisterKeybindUI(label, configKey, defaultVal)
+    local savedVal = Config["Keybind_" .. configKey] or defaultVal
+    TabKeybinds:CreateTextBox(label, savedVal, configKey .. "Keybind", function(text)
+        local success, result = pcall(function()
+            return Enum.KeyCode[text]
+        end)
+        if success and result then
+            Keybinds[configKey] = result
+            Config["Keybind_" .. configKey] = result.Name
+            SaveConfig()
+            if configKey == "UIToggle" then
+                pcall(function() Window:BindToggleKey(result) end)
+            end
+            Library:Notify("Keybind", label .. " set to: " .. result.Name, 2)
+        else
+            Library:Notify("Keybind Error", "Invalid KeyName!", 2)
+        end
+    end)
+end
+
+-- Re-organized registration lists as compressed key loops to prevent single-turn truncation
+local keybindsList = {
+    {"UI Menu Toggle Key", "UIToggle", "RightControl"},
+    {"Follow Toggle Key", "FollowToggle", "None"},
+    {"Auto Walk Toggle Key", "AutoWalkToggle", "None"},
+    {"Auto Pass Toggle Key", "AutoPassToggle", "None"},
+    {"Range Chase Toggle Key", "RangeChaseToggle", "None"},
+    {"Flick Toggle Key", "FlickToggle", "None"},
+    {"Auto Hold Toggle Key", "AutoHoldToggle", "None"},
+    {"Trip Fall Toggle Key", "TripToggle", "None"},
+    {"Freeze Toggle Key", "FreezeToggle", "None"},
+    {"Infinite Jump Toggle Key", "InfJumpToggle", "None"},
+    {"Wallhop Toggle Key", "WallhopToggle", "None"},
+    {"Hitbox Expander Toggle Key", "HitboxToggle", "None"},
+    {"Crosshair Toggle Key", "CrosshairToggle", "None"},
+    {"Camlock Toggle Key", "CamlockToggle", "None"},
+    {"walkspeed Toggle Key", "TPWalkToggle", "None"},
+    {"Desync Shield Toggle Key", "DesyncImmunityToggle", "None"}
+}
+for _, k in ipairs(keybindsList) do
+    RegisterKeybindUI(k[1], k[2], k[3])
+end
+
+-- Dynamic Fling hotkeys
+TabKeybinds:CreateParagraph("Custom Fling Keybinds", "Assign hotkeys to execute your custom coordinate paths directly.")
+for _, pathInfo in ipairs(FlingPaths) do
+    RegisterKeybindUI(pathInfo.display .. " Keybind", pathInfo.id, "None")
+end
+
+-- --- TAB 7: BUTTON CONTROLS (LUCIDE ICON: "sliders") ---
+local TabControls = Window:CreateTab("Controls & Scales", "sliders")
+
+TabControls:CreateParagraph("External Button Scales (%)", "Adjust the scale of each floating button dynamically.")
+
+TabControls:CreateSlider("External Buttons Size", 10, 200, 100, "ExtScaleValue", function(val)
+    _G.ExtScaleValue = val
+    UpdateAllButtonsSize(val / 100)
+end)
+
+TabControls:CreateParagraph("Window Lock", "Lock window dragging positions.")
+TabControls:CreateToggle("Lock Main UI Dragging", false, "DragLocked", function(state)
+    Window:SetDragLock(state)
+    UpdateAllButtonsDragLock(state)
+end)
+
+-- ========================================================================
+-- [[ KEYBOARD QUICK SHORTCUTS CONNECTION ]]
+-- ========================================================================
+ToggleFeature = function(name)
+    if name == "Follow" then
+        _G.FollowEnabled = not _G.FollowEnabled
+        _G.FollowActive = _G.FollowEnabled 
+        Config.FollowEnabled = _G.FollowEnabled
+        SaveConfig()
+        if FollowToggle and FollowToggle.Set then
+            FollowToggle:Set(_G.FollowEnabled)
+        end
+        SafeSetVisible(_G.ExtFollowBtn, _G.FollowEnabled)
+        if _G.FollowEnabled then
+            SafeSetText(_G.ExtFollowBtn, "FOLLOWING")
+        else
+            SafeSetText(_G.ExtFollowBtn, "AUTO FOLLOW")
+        end
+        Library:Notify("Follow System", "Status: " .. (_G.FollowEnabled and "ON" or "OFF"), 1.5)
+    elseif name == "AutoWalk" then
+        _G.AutoWalkEnabled = not _G.AutoWalkEnabled
+        _G.AutoWalkActive = _G.AutoWalkEnabled 
+        Config.AutoWalkEnabled = _G.AutoWalkEnabled
+        SaveConfig()
+        SafeSetVisible(_G.ExtAutoWalkBtn, _G.AutoWalkEnabled)
+        if _G.AutoWalkEnabled then
+            SafeSetText(_G.ExtAutoWalkBtn, "WALKING")
+        else
+            SafeSetText(_G.ExtAutoWalkBtn, "AUTO WALK")
+        end
+        Library:Notify("Auto Walk", "Status: " .. (_G.AutoWalkEnabled and "ON" or "OFF"), 1.5)
+    elseif name == "AutoPass" then
+        _G.AutoPassEnabled = not _G.AutoPassEnabled
+        Config.AutoPassEnabled = _G.AutoPassEnabled
+        SaveConfig()
+        Library:Notify("Auto Pass", "Status: " .. (_G.AutoPassEnabled and "ON" or "OFF"), 1.5)
+    elseif name == "RangeChase" then
+        _G.RangeChaseEnabled = not _G.RangeChaseEnabled
+        Config.RangeChaseEnabled = _G.RangeChaseEnabled
+        SaveConfig()
+        SafeSetVisible(_G.ExtRangeChaseBtn, _G.RangeChaseEnabled)
+        if _G.RangeChaseEnabled then
+            SafeSetText(_G.ExtRangeChaseBtn, "CHASING")
+        else
+            SafeSetText(_G.ExtRangeChaseBtn, "RANGE CHASE")
+        end
+        Library:Notify("Range Chase", "Status: " .. (_G.RangeChaseEnabled and "ON" or "OFF"), 1.5)
+    elseif name == "Flick" then
+        _G.FlickEnabled = not _G.FlickEnabled
+        _G.FlickActive = _G.FlickEnabled 
+        Config.FlickEnabled = _G.FlickEnabled
+        SaveConfig()
+        SafeSetVisible(_G.ExtFlickBtn, _G.FlickEnabled)
+        if _G.FlickEnabled then
+            SafeSetText(_G.ExtFlickBtn, "FLICKING")
+        else
+            SafeSetText(_G.ExtFlickBtn, "FLICK")
+        end
+        Library:Notify("Flick", "Status: " .. (_G.FlickEnabled and "ON" or "OFF"), 1.5)
+    elseif name == "AutoHold" then
+        _G.AutoHoldEnabled = not _G.AutoHoldEnabled
+        _G.AutoHoldActive = _G.AutoHoldEnabled 
+        Config.AutoHoldEnabled = _G.AutoHoldEnabled
+        SaveConfig()
+        SafeSetVisible(_G.ExtHoldBtn, _G.AutoHoldEnabled)
+        if _G.AutoHoldEnabled then
+            SafeSetText(_G.ExtHoldBtn, "HOLDING")
+        else
+            SafeSetText(_G.ExtHoldBtn, "HOLD BOMB")
+        end
+        Library:Notify("Auto Hold", "Status: " .. (_G.AutoHoldEnabled and "ON" or "OFF"), 1.5)
+    elseif name == "Trip" then
+        _G.TripEnabled = not _G.TripEnabled
+        Config.TripEnabled = _G.TripEnabled
+        SaveConfig()
+        ApplyTrip(_G.TripEnabled)
+        SafeSetVisible(_G.ExtTripBtn, _G.TripEnabled)
+        if _G.TripEnabled then
+            SafeSetText(_G.ExtTripBtn, "TRIPPED")
+        else
+            SafeSetText(_G.ExtTripBtn, "TRIP FALL")
+        end
+        Library:Notify("Trip Fall", "Status: " .. (_G.TripEnabled and "ON" or "OFF"), 1.5)
+    elseif name == "Freeze" then
+        _G.FreezeEnabled = not _G.FreezeEnabled
+        Config.FreezeEnabled = _G.FreezeEnabled
+        SaveConfig()
+        SafeSetVisible(_G.ExtFreezeBtn, _G.FreezeEnabled)
+        if _G.FreezeEnabled then
+            startFreeze()
+        else
+            stopFreeze()
+        end
+        Library:Notify("Freeze System", "Status: " .. (_G.FreezeEnabled and "ON" or "OFF"), 1.5)
+    elseif name == "InfJump" then
+        _G.InfJumpEnabled = not _G.InfJumpEnabled
+        Config.InfJumpEnabled = _G.InfJumpEnabled
+        SaveConfig()
+        Library:Notify("Inf Jump", "Status: " .. (_G.InfJumpEnabled and "ON" or "OFF"), 1.5)
+    elseif name == "Wallhop" then
+        if _G.WallhopEnabled then
+            _G.WallhopActive = not _G.WallhopActive
+            Config.WallhopActive = _G.WallhopActive
+            SaveConfig()
+            updateWallhopButtonsSync()
+            
+            if _G.WallhopActive then
+                Library:Notify("Wallhop Mode", "Status: ACTIVE (" .. _G.WallhopType .. ")", 1.5)
+            else
+                Library:Notify("Wallhop Mode", "Status: INACTIVE", 1.5)
+            end
+        else
+            Library:Notify("Wallhop Error", "Please enable the Wallhop System in the UI first!", 2.5)
+        end
+    elseif name == "Hitbox" then
+        _G.LocalHitboxEnabled = not _G.LocalHitboxEnabled
+        Config.LocalHitboxEnabled = _G.LocalHitboxEnabled
+        SaveConfig()
+        pcall(updatePlayersHitboxes)
+        Library:Notify("Hitbox Expander", "Status: " .. (_G.LocalHitboxEnabled and "ON" or "OFF"), 1.5)
+    elseif name == "Crosshair" then
+        _G.CrosshairSettings.Enabled = not _G.CrosshairSettings.Enabled
+        if _G.CrosshairSettings.Enabled and not _G.CrosshairLoaded_2 then
+            _G.CrosshairLoaded_2 = true
+            task_spawn(function()
+                local url = "https://raw.githubusercontent.com/nazumirui5-oss/Ui-Library/refs/heads/main/crosshair.lua"
+                pcall(function() loadstring(game:HttpGet(url))() end)
+            end)
+        end
+        Library:Notify("Crosshair", "Status: " .. (_G.CrosshairSettings.Enabled and "ON" or "OFF"), 1.5)
+    elseif name == "Camlock" then
+        if _G.CamlockEnabled then
+            _G.CamlockActive = not _G.CamlockActive
+            Config.CamlockActive = _G.CamlockActive
+            SaveConfig()
+            if _G.CamlockActive then
+                SafeSetText(_G.ExtCamlockBtn, "CAMLOCK [ON]")
+            else
+                SafeSetText(_G.ExtCamlockBtn, "CAMLOCK")
+            end
+            Library:Notify("Camlock Mode", "Status: " .. (_G.CamlockActive and "ON" or "OFF"), 1.5)
+        else
+            Library:Notify("Camlock Error", "Please enable Camlock System in the UI first!", 2.5)
+        end
+    elseif name == "TPWalk" then
+        _G.TPWalkEnabled = not _G.TPWalkEnabled
+        Config.TPWalkEnabled = _G.TPWalkEnabled
+        SaveConfig()
+        Library:Notify("TPWalk", "Status: " .. (_G.TPWalkEnabled and "ON" or "OFF"), 1.5)
+    elseif name == "DesyncImmunity" then
+        if _G.DesyncImmunityEnabled then
+            _G.DesyncImmunityActive = not _G.DesyncImmunityActive
+            Config.DesyncImmunityActive = _G.DesyncImmunityActive
+            SaveConfig()
+            setCharacterCanTouch(not _G.DesyncImmunityActive)
+            if _G.DesyncImmunityActive then
+                SafeSetText(_G.ExtDesyncImmunityBtn, "SHIELD [ON]")
+            else
+                SafeSetText(_G.ExtDesyncImmunityBtn, "DESYNC SHIELD")
+            end
+            Library:Notify("Desync Shield", "Status: " .. (_G.DesyncImmunityActive and "ACTIVE" or "INACTIVE"), 1.5)
+        else
+            Library:Notify("Desync Shield Error", "Please enable Desync Shield in the UI first!", 2.5)
+        end
+    end
+end
+
+local function HandleKeybindTrigger(keyCode)
+    if keyCode == Enum.KeyCode.None or keyCode == Enum.KeyCode.Unknown then return end
+    
+    if keyCode == Keybinds.FollowToggle then ToggleFeature("Follow") end
+    if keyCode == Keybinds.AutoWalkToggle then ToggleFeature("AutoWalk") end
+    if keyCode == Keybinds.AutoPassToggle then ToggleFeature("AutoPass") end
+    if keyCode == Keybinds.RangeChaseToggle then ToggleFeature("RangeChase") end
+    if keyCode == Keybinds.FlickToggle then ToggleFeature("Flick") end
+    if keyCode == Keybinds.AutoHoldToggle then ToggleFeature("AutoHold") end
+    if keyCode == Keybinds.TripToggle then ToggleFeature("Trip") end
+    if keyCode == Keybinds.FreezeToggle then ToggleFeature("Freeze") end
+    if keyCode == Keybinds.InfJumpToggle then ToggleFeature("InfJump") end
+    if keyCode == Keybinds.WallhopToggle then ToggleFeature("Wallhop") end
+    if keyCode == Keybinds.HitboxToggle then ToggleFeature("Hitbox") end
+    if keyCode == Keybinds.CrosshairToggle then ToggleFeature("Crosshair") end
+    if keyCode == Keybinds.CamlockToggle then ToggleFeature("Camlock") end
+    if keyCode == Keybinds.TPWalkToggle then ToggleFeature("TPWalk") end
+    if keyCode == Keybinds.DesyncImmunityToggle then ToggleFeature("DesyncImmunity") end
+    
+    -- Dynamic Fling hotkeys
+    for _, pathInfo in ipairs(FlingPaths) do
+        if keyCode == Keybinds[pathInfo.id] then
+            triggerPath(pathInfo)
+            break
+        end
+    end
+end
+
+SafeConnect(UserInputService.InputBegan, function(input, gameProcessed)
+    if gameProcessed then return end
+    HandleKeybindTrigger(input.KeyCode)
+end)
+
+SafeConnect(LocalPlayer.CharacterAdded, function(char)
+    lastHadBomb = false
+    retreatTimer = 0
+    autoWalkRetreatTimer = 0
+    targetMemory = 0
+    bombTimer = 0
+    isTweening = false
+    _G.CurrentJumpCount = 0
+    lastShouldFollow = false
+    cachedBombLabel = nil
+    table.clear(CFrameHistory)
+    ResetAllVisualHitboxes()
+    if _G.DesyncImmunityEnabled and _G.DesyncImmunityActive then
+        setCharacterCanTouch(false)
+    end
+end)
+
+-- ========================================================================
+-- [[ DYNAMIC VISIBILITY SYNCHRONIZATION CORE ]]
+-- ========================================================================
+SafeSetVisible(_G.ExtFollowBtn, _G.FollowEnabled)
+SafeSetVisible(_G.ExtFreezeBtn, _G.FreezeEnabled)
+SafeSetVisible(_G.ExtFlickBtn, _G.FlickEnabled)
+SafeSetVisible(_G.ExtHoldBtn, _G.AutoHoldEnabled)
+SafeSetVisible(_G.ExtPassBtn, _G.PassExternalVisible)
+SafeSetVisible(_G.ExtAutoWalkBtn, _G.AutoWalkEnabled)
+SafeSetVisible(_G.ExtRangeChaseBtn, _G.RangeChaseEnabled)
+SafeSetVisible(_G.ExtTripBtn, _G.TripEnabled)
+SafeSetVisible(_G.ExtCamlockBtn, _G.CamlockEnabled)
+SafeSetVisible(_G.ExtDesyncImmunityBtn, _G.DesyncImmunityEnabled)
+
+-- Synchronize initial states of bypassed Wallhop buttons on startup
+updateWallhopButtonsSync()
+
+if _G.LocalHitboxEnabled then
+    pcall(updatePlayersHitboxes)
+end
