@@ -1,5 +1,5 @@
 --[[
-    Nova UI Library v3.1.0 (Synthesis Fixed)
+    Nova UI Library v3.2.0 (Synthesis)
     Single-file Roblox UI library.
 
     Quick start:
@@ -8,6 +8,12 @@
             Name = "Nova Hub",
             Subtitle = "Universal UI",
             Theme = "Mac Dark",
+            Material = "Glass",
+            Display = "Auto",
+            Language = "Indonesia",
+            Columns = 2,
+            AnimationStyle = "Flow",
+            GradientPalette = "Accent",
             ConfigFolder = "NovaUI",
             AutoSave = true,
             ToggleKey = Enum.KeyCode.RightShift,
@@ -40,7 +46,7 @@ local Mouse = LocalPlayer:GetMouse()
 
 local Library = {
     Name = "Nova UI",
-    Version = "3.1.0",
+    Version = "3.2.0",
     Flags = {},
     Windows = {},
     CurrentThemeName = "Mac Dark",
@@ -48,7 +54,18 @@ local Library = {
     AccentOverride = nil,
     Debug = false,
     Settings = {
-        Material = "Solid",
+        SettingsVersion = 32,
+        Material = "Glass",
+        DisplayMode = "Auto",
+        Language = "Indonesia",
+        Columns = 2,
+        AnimationStyle = "Flow",
+        GradientPalette = "Accent",
+        GradientEnabled = true,
+        AnimationSpeed = 100,
+        AutoLoadConfig = false,
+        WindowWidth = 880,
+        WindowHeight = 620,
         Opacity = 100,
         Scale = 100,
         Animations = true,
@@ -61,24 +78,17 @@ local Library = {
         KeybindList = false,
         BackgroundImage = "",
         BackgroundTransparency = 82,
-        Language = "Indonesia",
-        DisplayMode = "Auto",
-        WindowWidth = 880,
-        WindowHeight = 620,
-        GradientEnabled = true,
-        AnimationStyle = "Flow",
-        GradientPalette = "Accent",
-        AnimationSpeed = 100,
     },
     _connections = {},
     _themeables = {},
     _rgb = {},
     _corners = {},
     _glass = {},
-    _localized = {},
-    _gradientTargets = {},
     _fonts = {},
     _keybinds = {},
+    _localized = {},
+    _gradientTargets = {},
+    _visualRefreshers = {},
     _configFolder = "NovaUI",
     _configName = "default",
     _autoSave = false,
@@ -167,6 +177,145 @@ local function Tween(object, duration, props, style, direction)
     return tween
 end
 
+local function CancelTweens(object, props)
+    local running = object and ActiveTweens[object]
+    if not running then return end
+    for index = #running, 1, -1 do
+        local entry = running[index]
+        local overlaps = props == nil
+        if props then
+            for prop in pairs(props) do
+                if entry.Props[prop] ~= nil then overlaps = true break end
+            end
+        end
+        if overlaps then
+            pcall(function() entry.Tween:Cancel() end)
+            table.remove(running, index)
+        end
+    end
+end
+
+local function SetInstant(object, props)
+    if not object then return end
+    CancelTweens(object, props)
+    for prop, value in pairs(props) do
+        pcall(function() object[prop] = value end)
+    end
+end
+
+-- ============================================================
+-- Luna-style image icons (Material Symbols assets, not keyboard emoji)
+-- ============================================================
+local IconAssets = {
+    home = 6026568195, main = 6026568195, dashboard = 6022668883, misc = 6022668883,
+    settings = 6031280882, config = 6031734877, tune = 6031734877,
+    eye = 6031075931, visual = 6031075931, visuals = 6031075931, visibility = 6031075931,
+    combat = 6034989550, aim = 6034989550, target = 6034989550,
+    player = 6034287594, players = 6034287594, user = 6034287594, person = 6034287594,
+    universal = 6034287522, globe = 6034287522, world = 6034287522, public = 6034287522,
+    movement = 6034754445, run = 6034754445, speed = 6034754445,
+    bolt = 6035047381, zap = 6035047381, shield = 6035078889,
+    star = 6031068423, heart = 6023426974, favorite = 6023426974,
+    folder = 6031302932, script = 6022668955, scripts = 6022668955, code = 6022668955,
+    search = 6031154871, info = 6026568227, warning = 6022668916, dangerous = 6022668916,
+    game = 6034227061, esports = 6034227061,
+}
+local function ResolveIcon(icon, fallbackName)
+    if icon ~= nil and tostring(icon) ~= "" then
+        local text = tostring(icon)
+        if text:find("^rbx") then return text end
+        local numeric = tonumber(text)
+        if numeric then return "rbxassetid://" .. tostring(math.floor(numeric)) end
+        local id = IconAssets[string.lower(text)]
+        if id then return "rbxassetid://" .. tostring(id) end
+    end
+    local name = string.lower(tostring(fallbackName or ""))
+    for key, id in pairs(IconAssets) do
+        if name:find(key, 1, true) then return "rbxassetid://" .. tostring(id) end
+    end
+    return "rbxassetid://" .. tostring(IconAssets.dashboard)
+end
+Library.Icons = IconAssets
+function Library:GetIcon(name) return ResolveIcon(name) end
+
+-- ============================================================
+-- Localization (Indonesia / English)
+-- ============================================================
+local Translations = {
+    ["Settings"] = "Pengaturan", ["Appearance"] = "Tampilan", ["Overlay"] = "Overlay",
+    ["Config Manager"] = "Manajer Config", ["About"] = "Tentang", ["Home"] = "Beranda",
+    ["Main"] = "Utama", ["Player"] = "Pemain", ["Combat"] = "Tempur", ["Visuals"] = "Visual",
+    ["Movement"] = "Gerakan", ["Character"] = "Karakter", ["Universal"] = "Universal",
+    ["Theme"] = "Tema", ["Material"] = "Material", ["Accent Color"] = "Warna Aksen",
+    ["Custom Accent"] = "Aksen Kustom", ["Use Custom Accent"] = "Pakai Aksen Kustom",
+    ["Window Opacity"] = "Opacity Window", ["UI Scale"] = "Skala UI",
+    ["Corner Radius"] = "Radius Sudut", ["Glass Strength"] = "Kekuatan Glass",
+    ["Font"] = "Font", ["Compact Mode"] = "Mode Ringkas", ["Animations"] = "Animasi",
+    ["Background Image ID"] = "ID Gambar Latar", ["Background Transparency"] = "Transparansi Latar",
+    ["Display Mode"] = "Mode Layar", ["Language"] = "Bahasa", ["Columns"] = "Kolom",
+    ["Animation Style"] = "Gaya Animasi", ["Gradient Palette"] = "Palet Gradient",
+    ["Animated Gradient"] = "Gradient Animasi", ["Animation Speed"] = "Kecepatan Animasi",
+    ["Watermark"] = "Watermark", ["Keybind List"] = "Daftar Keybind",
+    ["Notification Position"] = "Posisi Notifikasi", ["Config Profile"] = "Profil Config",
+    ["Profile Name"] = "Nama Profil", ["Config Actions"] = "Aksi Config",
+    ["Config Transfer"] = "Transfer Config", ["Auto Save Config"] = "Simpan Config Otomatis",
+    ["Auto Load Config"] = "Muat Config Otomatis", ["Save"] = "Simpan", ["Load"] = "Muat",
+    ["Delete"] = "Hapus", ["Export"] = "Ekspor", ["Import"] = "Impor", ["Refresh"] = "Segarkan",
+    ["Reset UI Settings"] = "Reset Pengaturan UI", ["Destroy UI"] = "Hancurkan UI",
+    ["Search features..."] = "Cari fitur...", ["Search options..."] = "Cari opsi...",
+    ["Active Only"] = "Aktif Saja", ["MENU"] = "MENU", ["Welcome"] = "Selamat Datang",
+    ["Quick Actions"] = "Aksi Cepat", ["Session"] = "Sesi", ["Aimbot"] = "Aimbot",
+    ["Weapon"] = "Senjata", ["ESP"] = "ESP", ["World"] = "Dunia",
+    ["Enabled"] = "Aktif", ["Send Notification"] = "Kirim Notifikasi",
+    ["Open Dialog"] = "Buka Dialog", ["Menu Key"] = "Tombol Menu",
+    ["Server"] = "Server", ["Camera"] = "Kamera", ["Graphics"] = "Grafis", ["Utility"] = "Utilitas",
+    ["All"] = "Semua", ["Clear"] = "Bersihkan", ["Cancel"] = "Batal", ["Confirm"] = "Konfirmasi",
+    ["Close"] = "Tutup", ["None selected"] = "Tidak ada dipilih", ["Select..."] = "Pilih...",
+    ["No options found"] = "Opsi tidak ditemukan", ["MAIN"] = "UTAMA", ["PLAYER"] = "PEMAIN", ["MENU"] = "MENU",
+}
+local function NormalizeLanguage(name)
+    local text = string.lower(tostring(name or "Indonesia"))
+    if text == "english" or text == "en" or text == "inggris" then return "English" end
+    return "Indonesia"
+end
+local function LocalizeString(text)
+    text = tostring(text or "")
+    if NormalizeLanguage(Library.Settings.Language) == "Indonesia" then
+        return Translations[text] or text
+    end
+    return text
+end
+local function RegisterLocalized(object, prop, source)
+    source = tostring(source or "")
+    if not Translations[source] then return object end
+    table.insert(Library._localized, { Object = object, Prop = prop, Source = source })
+    pcall(function() object[prop] = LocalizeString(source) end)
+    return object
+end
+local function ApplyLocalization()
+    for index = #Library._localized, 1, -1 do
+        local entry = Library._localized[index]
+        if entry.Object and entry.Object.Parent then
+            pcall(function() entry.Object[entry.Prop] = LocalizeString(entry.Source) end)
+        else
+            table.remove(Library._localized, index)
+        end
+    end
+    for _, window in ipairs(Library.Windows) do
+        if window.RefreshLocalized then window.RefreshLocalized() end
+        if window.ApplyElementFilter then window:ApplyElementFilter() end
+    end
+end
+function Library:SetLanguage(name, silent)
+    Library.Settings.Language = NormalizeLanguage(name)
+    ApplyLocalization()
+    if not silent then Library:SaveSettings() end
+    return Library.Settings.Language
+end
+function Library:GetLanguage() return NormalizeLanguage(Library.Settings.Language) end
+Library.Localize = LocalizeString
+
+
 local Fonts = {
     SourceSans = {
         Regular = Enum.Font.SourceSans,
@@ -210,124 +359,6 @@ local function RegisterFont(object, weight)
     object.Font = Font(weight)
 end
 
-
--- ============================================================
--- Localization (Indonesia / English)
--- Built-in labels register themselves; switching language updates them live.
--- User labels that exactly match a dictionary entry translate too.
--- ============================================================
-local Translations = {
-    ["MENU"] = "MENU", ["MAIN"] = "UTAMA", ["PLAYER"] = "PEMAIN",
-    ["Home"] = "Beranda", ["Combat"] = "Combat", ["Visuals"] = "Visual",
-    ["Movement"] = "Gerakan", ["Universal"] = "Universal", ["Settings"] = "Pengaturan",
-    ["Welcome"] = "Selamat Datang", ["Quick Actions"] = "Aksi Cepat", ["Session"] = "Sesi",
-    ["Aimbot"] = "Aimbot", ["Weapon"] = "Senjata", ["ESP"] = "ESP", ["World"] = "Dunia",
-    ["Character"] = "Karakter", ["Appearance"] = "Tampilan", ["Overlay"] = "Overlay",
-    ["Config Manager"] = "Manajer Config", ["About"] = "Tentang", ["Player"] = "Pemain",
-    ["Display & Language"] = "Layar & Bahasa", ["Animation"] = "Animasi",
-    ["Search features..."] = "Cari fitur...", ["Active Only"] = "Aktif Saja",
-    ["features"] = "fitur", ["search"] = "pencarian", ["active only"] = "aktif saja",
-    ["Theme"] = "Tema", ["Material"] = "Material", ["Accent Color"] = "Warna Aksen",
-    ["Custom Accent"] = "Aksen Kustom", ["Use Custom Accent"] = "Pakai Aksen Kustom",
-    ["Window Opacity"] = "Opasitas Window", ["UI Scale"] = "Skala UI",
-    ["Corner Radius"] = "Radius Sudut", ["Glass Strength"] = "Kekuatan Kaca",
-    ["Font"] = "Font", ["Compact Mode"] = "Mode Ringkas", ["Animations"] = "Animasi",
-    ["Background Image ID"] = "ID Gambar Latar", ["Background Transparency"] = "Transparansi Latar",
-    ["Language"] = "Bahasa", ["Display Mode"] = "Mode Layar",
-    ["Window Width"] = "Lebar Window", ["Window Height"] = "Tinggi Window",
-    ["Animated Gradient"] = "Gradient Beranimasi", ["Animation Style"] = "Gaya Animasi",
-    ["Gradient Palette"] = "Palet Gradient", ["Animation Speed"] = "Kecepatan Animasi",
-    ["Phone"] = "HP", ["Phone Landscape"] = "HP Landscape", ["Tablet"] = "Tablet",
-    ["Monitor"] = "Monitor", ["Laptop"] = "Laptop", ["Custom"] = "Kustom", ["Auto"] = "Otomatis",
-    ["Off"] = "Mati", ["Flow"] = "Mengalir", ["Shine"] = "Kilau", ["Wave"] = "Gelombang",
-    ["Pulse"] = "Denyut", ["Rainbow"] = "Pelangi", ["Aurora"] = "Aurora",
-    ["Accent"] = "Aksen", ["Sunset"] = "Senja", ["Ocean"] = "Laut", ["Purple"] = "Ungu",
-    ["Candy"] = "Permen", ["Mono"] = "Mono",
-    ["Watermark"] = "Watermark", ["Keybind List"] = "Daftar Keybind",
-    ["Notification Position"] = "Posisi Notifikasi", ["Overlay Tests"] = "Tes Overlay",
-    ["Config Profile"] = "Profil Config", ["Reset UI Settings"] = "Reset Pengaturan UI",
-    ["Destroy UI"] = "Hancurkan UI", ["Enabled"] = "Aktif", ["Trigger Bot"] = "Trigger Bot",
-    ["Silent Aim"] = "Silent Aim", ["Hit Chance"] = "Peluang Kena", ["Checks"] = "Pemeriksaan",
-    ["Whitelist"] = "Whitelist", ["Name"] = "Nama", ["Health Bar"] = "Bar Nyawa",
-    ["Max Distance"] = "Jarak Maks", ["Fullbright"] = "Fullbright",
-    ["Field Of View"] = "Field Of View", ["Ambient"] = "Ambient", ["Render Load"] = "Beban Render",
-    ["Speed"] = "Kecepatan", ["WalkSpeed"] = "WalkSpeed", ["Fly"] = "Terbang",
-    ["Fly Speed"] = "Kecepatan Terbang", ["Noclip"] = "Noclip",
-    ["Infinite Jump"] = "Lompat Tak Terbatas", ["Spectate Player"] = "Spectate Pemain",
-    ["Team"] = "Tim", ["Target Part"] = "Bagian Target", ["Smoothness"] = "Kehalusan",
-    ["FOV Color"] = "Warna FOV", ["Aim Key"] = "Tombol Aim", ["Box Color"] = "Warna Box",
-    ["Menu Key"] = "Tombol Menu", ["Send Notification"] = "Kirim Notifikasi",
-    ["Open Dialog"] = "Buka Dialog", ["Search options..."] = "Cari opsi...",
-    ["Type here..."] = "Ketik di sini...", ["Select..."] = "Pilih...",
-    ["None selected"] = "Belum dipilih", ["No options found"] = "Opsi tidak ditemukan",
-    ["All"] = "Semua", ["selected"] = "dipilih", ["Clear"] = "Bersihkan", ["Copy"] = "Salin", ["Copied"] = "Tersalin",
-    ["Main aim assist"] = "Aim assist utama",
-    ["Toggle window: RightShift"] = "Toggle window: RightShift",
-    ["Solid / Matte / Acrylic / Glass / Ghost"] = "Solid / Matte / Acrylic / Glass / Ghost",
-}
-local ReverseTranslations = {}
-for en, id in pairs(Translations) do
-    if ReverseTranslations[id] == nil then ReverseTranslations[id] = en end
-end
-
-local function CurrentLanguage()
-    return Library.Settings.Language == "English" and "English" or "Indonesia"
-end
-
-local function Localize(text)
-    text = tostring(text)
-    if CurrentLanguage() == "Indonesia" then
-        return Translations[text] or text
-    end
-    return ReverseTranslations[text] or text
-end
-
-function Library:Localize(text)
-    return Localize(text)
-end
-
-local function RegisterLocalized(object, text, prop)
-    prop = prop or "Text"
-    local en = ReverseTranslations[text] or text
-    local id = Translations[en] or text
-    table.insert(Library._localized, { Object = object, English = en, Indonesia = id, Prop = prop })
-    pcall(function()
-        object[prop] = CurrentLanguage() == "Indonesia" and id or en
-    end)
-end
-
-local function ApplyLanguage()
-    local language = CurrentLanguage()
-    for index = #Library._localized, 1, -1 do
-        local entry = Library._localized[index]
-        if entry.Object and entry.Object.Parent then
-            pcall(function()
-                entry.Object[entry.Prop] = language == "Indonesia" and entry.Indonesia or entry.English
-            end)
-        else
-            table.remove(Library._localized, index)
-        end
-    end
-    for _, window in ipairs(Library.Windows) do
-        if window.ApplyElementFilter then window:ApplyElementFilter() end
-    end
-end
-
-function Library:SetLanguage(language, silent)
-    if language == "English" or language == "en" or language == "EN" then
-        Library.Settings.Language = "English"
-    else
-        Library.Settings.Language = "Indonesia"
-    end
-    ApplyLanguage()
-    if not silent then Library:SaveSettings() end
-    return Library.Settings.Language
-end
-
-function Library:GetLanguage()
-    return CurrentLanguage()
-end
-
 local function AddCorner(object, radius)
     local corner = New("UICorner", object, {
         CornerRadius = UDim.new(0, radius * (Library.Settings.CornerScale / 100)),
@@ -348,25 +379,36 @@ local function AddScale(object)
     return New("UIScale", object, { Scale = 1 })
 end
 
-local function GlassShade(strength, factor)
-    local shade = 255 - (1 - (strength or 0.92)) * 110 * (factor or 1)
-    return math.floor(clamp(shade, 175, 255) + 0.5)
+-- Glass sheen: gradient is only a near-white shade multiplier.
+-- Transparency is ALWAYS 0 here, so text/images on the object can never
+-- be faded out by the glass layer. Real translucency comes from the
+-- theme material transparencies in EffectiveTheme().
+local function GlassShadeSequence(strength)
+    local material = Library.Settings.Material or "Glass"
+    local factor = clamp((Library.Settings.GlassStrength or 90) / 100, 0, 1.6)
+    if material == "Solid" or material == "Matte" then factor = 0 end
+    if material == "Ghost" then factor = math.min(1.6, factor + 0.25) end
+    local amount = clamp((1 - (strength or 0.9)) * factor, 0, 0.55)
+    local top = math.floor(255 - amount * 70)
+    local mid = math.floor(255 - amount * 150)
+    local bottom = math.floor(255 - amount * 230)
+    return ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+        ColorSequenceKeypoint.new(0.45, Color3.fromRGB(top, top, math.min(255, top + 8))),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(mid, mid, math.min(255, mid + 14))),
+    }), bottom
 end
-
 local function AddGlass(object, rotation, strength, animated)
-    local base = strength or 0.92
-    local shade = GlassShade(base, 0.7)
     local gradient = New("UIGradient", object, {
         Name = "NovaGlass",
         Rotation = rotation or 115,
-        Color = ColorSequence.new({
-            ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
-            ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
-            ColorSequenceKeypoint.new(1, Color3.fromRGB(shade, shade, shade)),
-        }),
+        Color = GlassShadeSequence(strength),
         Transparency = NumberSequence.new(0),
     })
-    table.insert(Library._glass, { Object = gradient, Base = base, Animated = animated == true })
+    table.insert(Library._glass, {
+        Object = gradient, Parent = object, Strength = strength or 0.9,
+        BaseRotation = rotation or 115, Animated = animated == true,
+    })
     return gradient
 end
 
@@ -380,7 +422,7 @@ local function GetHoverOverlay(object)
         Name = "HoverOverlay", Size = UDim2.new(1, 0, 1, 0),
         BackgroundColor3 = Color3.fromRGB(255, 255, 255),
         BackgroundTransparency = 1, BorderSizePixel = 0,
-        Active = false, Selectable = false, ZIndex = object.ZIndex or 104,
+        Active = false, Selectable = false, ZIndex = 2,
     })
     AddCorner(overlay, 8)
     HoverOverlays[object] = overlay
@@ -454,12 +496,23 @@ local function EnableDrag(dragFrame, parentFrame, onDragEnd)
             if math.abs(delta.X) + math.abs(delta.Y) > 7 then
                 parentFrame:SetAttribute("DragMoved", true)
             end
-            parentFrame.Position = UDim2.new(
+            local nextPos = UDim2.new(
                 startPos.X.Scale,
                 startPos.X.Offset + delta.X,
                 startPos.Y.Scale,
                 startPos.Y.Offset + delta.Y
             )
+            local camera = workspace.CurrentCamera
+            if camera and parentFrame.AbsoluteSize.X > 0 then
+                local vp = camera.ViewportSize
+                local size = parentFrame.AbsoluteSize
+                local x = nextPos.X.Scale * vp.X + nextPos.X.Offset
+                local y = nextPos.Y.Scale * vp.Y + nextPos.Y.Offset
+                x = clamp(x, -size.X + 56, vp.X - 56)
+                y = clamp(y, 0, vp.Y - 40)
+                nextPos = UDim2.new(0, x, 0, y)
+            end
+            parentFrame.Position = nextPos
         end
     end)
 end
@@ -560,32 +613,216 @@ local function EffectiveTheme()
         theme.ElementTransparency = 0
         theme.ElementHoverTransparency = 0
     elseif material == "Acrylic" then
-        theme.WindowTransparency = clamp(math.max(theme.WindowTransparency, 0.08), 0, 0.30)
-        theme.SidebarTransparency = clamp(math.max(theme.SidebarTransparency, 0.06), 0, 0.30)
-        theme.ContentTransparency = clamp(math.max(theme.ContentTransparency, 0.06), 0, 0.30)
-    elseif material == "Glass" then
-        theme.WindowTransparency = clamp(math.max(theme.WindowTransparency, 0.10), 0, 0.32)
-        theme.HeaderTransparency = clamp(math.max(theme.HeaderTransparency, 0.08), 0, 0.30)
-        theme.SidebarTransparency = clamp(math.max(theme.SidebarTransparency, 0.08), 0, 0.30)
-        theme.ContentTransparency = clamp(math.max(theme.ContentTransparency, 0.08), 0, 0.30)
-        theme.ElementTransparency = clamp(theme.ElementTransparency, 0, 0.28)
-        theme.ElementHoverTransparency = clamp(theme.ElementHoverTransparency, 0, 0.25)
+        theme.WindowTransparency = clamp(math.max(theme.WindowTransparency, 0.10), 0, 0.30)
+        theme.HeaderTransparency = clamp(math.max(theme.HeaderTransparency, 0.07), 0, 0.26)
+        theme.SidebarTransparency = clamp(math.max(theme.SidebarTransparency, 0.08), 0, 0.28)
+        theme.ContentTransparency = clamp(math.max(theme.ContentTransparency, 0.10), 0, 0.32)
+        theme.ElementTransparency = clamp(math.max(theme.ElementTransparency, 0.05), 0, 0.24)
+        theme.ElementHoverTransparency = clamp(math.max(theme.ElementHoverTransparency, 0.03), 0, 0.20)
     elseif material == "Ghost" then
-        theme.WindowTransparency = clamp(theme.WindowTransparency + 0.20, 0, 0.45)
-        theme.HeaderTransparency = clamp(theme.HeaderTransparency + 0.14, 0, 0.40)
-        theme.SidebarTransparency = clamp(theme.SidebarTransparency + 0.14, 0, 0.40)
-        theme.ContentTransparency = clamp(theme.ContentTransparency + 0.16, 0, 0.42)
-        theme.ElementTransparency = clamp(theme.ElementTransparency + 0.10, 0, 0.32)
-        theme.ElementHoverTransparency = clamp(theme.ElementHoverTransparency + 0.08, 0, 0.30)
+        theme.WindowTransparency = clamp(theme.WindowTransparency + 0.20, 0, 0.48)
+        theme.HeaderTransparency = clamp(theme.HeaderTransparency + 0.14, 0, 0.42)
+        theme.SidebarTransparency = clamp(theme.SidebarTransparency + 0.14, 0, 0.42)
+        theme.ContentTransparency = clamp(theme.ContentTransparency + 0.18, 0, 0.50)
+        theme.ElementTransparency = clamp(theme.ElementTransparency + 0.10, 0, 0.36)
+        theme.ElementHoverTransparency = clamp(theme.ElementHoverTransparency + 0.08, 0, 0.32)
+    else -- Glass (default)
+        theme.WindowTransparency = clamp(math.max(theme.WindowTransparency, 0.16), 0, 0.34)
+        theme.HeaderTransparency = clamp(math.max(theme.HeaderTransparency, 0.10), 0, 0.28)
+        theme.SidebarTransparency = clamp(math.max(theme.SidebarTransparency, 0.12), 0, 0.30)
+        theme.ContentTransparency = clamp(math.max(theme.ContentTransparency, 0.18), 0, 0.38)
+        theme.ElementTransparency = clamp(math.max(theme.ElementTransparency, 0.08), 0, 0.26)
+        theme.ElementHoverTransparency = clamp(math.max(theme.ElementHoverTransparency, 0.05), 0, 0.22)
     end
-    local extra = (100 - clamp(Library.Settings.Opacity, 55, 100)) / 100 * 0.5
+    local extra = (100 - clamp(Library.Settings.Opacity, 55, 100)) / 100 * 0.35
     if extra > 0 then
         for _, key in ipairs({ "WindowTransparency", "HeaderTransparency", "SidebarTransparency", "ContentTransparency", "ElementTransparency", "ElementHoverTransparency" }) do
-            theme[key] = clamp((theme[key] or 0) + extra, 0, 0.72)
+            theme[key] = clamp((theme[key] or 0) + extra, 0, 0.62)
         end
     end
     return theme
 end
+
+-- ============================================================
+-- Animated gradient targets (accent bars, toggles, sliders, ...)
+-- ============================================================
+local GradientPalettes = {
+    Accent = nil, -- derived from current accent
+    Ocean = { C(34,211,238), C(59,130,246), C(168,85,247) },
+    Sunset = { C(251,146,60), C(244,114,182), C(167,139,250) },
+    Aurora = { C(74,222,128), C(45,212,191), C(96,165,250), C(167,139,250) },
+    Candy = { C(249,168,212), C(244,114,182), C(167,139,250), C(96,165,250) },
+    Gold = { C(250,204,21), C(251,146,60), C(248,113,113) },
+    Mono = { C(255,255,255), C(200,205,220), C(140,148,170) },
+    Rainbow = { C(248,113,113), C(251,191,36), C(74,222,128), C(34,211,238), C(167,139,250) },
+}
+local GradientPaletteNames = { "Accent", "Ocean", "Sunset", "Aurora", "Candy", "Gold", "Mono", "Rainbow" }
+local AnimationStyleNames = { "Flow", "Shine", "Wave", "Pulse", "Aurora", "Rainbow", "Off" }
+local function ShiftHue(color, amount)
+    local h, s, v = color:ToHSV()
+    return Color3.fromHSV((h + amount) % 1, s, v)
+end
+local function GradientColors()
+    local palette = GradientPalettes[Library.Settings.GradientPalette or "Accent"]
+    if palette then return palette end
+    local accent = EffectiveTheme().Accent
+    return { ShiftHue(accent, -0.06), accent, ShiftHue(accent, 0.08) }
+end
+local function GradientSequence(colors, phase)
+    local keypoints = {}
+    local count = #colors
+    for index = 1, count + 1 do
+        local color = colors[((index - 1 + (phase or 0)) % count) + 1]
+        table.insert(keypoints, ColorSequenceKeypoint.new((index - 1) / count, color))
+    end
+    return ColorSequence.new(keypoints)
+end
+local function RefreshGradientTarget(entry, timeValue)
+    local gradient = entry.Object
+    if not gradient or not gradient.Parent then return end
+    local style = Library.Settings.AnimationStyle or "Flow"
+    local enabled = Library.Settings.GradientEnabled ~= false and style ~= "Off"
+    local speed = clamp((Library.Settings.AnimationSpeed or 100) / 100, 0.1, 3)
+    local t = (timeValue or os.clock()) * speed
+    if not entry.Active then
+        local theme = EffectiveTheme()
+        gradient.Color = ColorSequence.new(theme.ElementHoverBg)
+        gradient.Offset = Vector2.new(0, 0)
+        gradient.Rotation = entry.BaseRotation or 0
+        return
+    end
+    if style == "Rainbow" or EffectiveTheme().IsRGB then
+        local hue = (t * 0.08) % 1
+        gradient.Color = GradientSequence({
+            Color3.fromHSV(hue, 0.75, 1),
+            Color3.fromHSV((hue + 0.18) % 1, 0.75, 1),
+            Color3.fromHSV((hue + 0.36) % 1, 0.75, 1),
+        })
+    elseif style == "Aurora" then
+        local phase = math.floor(t * 0.7) % 4
+        gradient.Color = GradientSequence(GradientPalettes.Aurora, phase)
+    elseif style == "Pulse" then
+        local colors = GradientColors()
+        local pulse = 0.82 + 0.18 * math.sin(t * 2.4)
+        local scaled = {}
+        for _, color in ipairs(colors) do
+            table.insert(scaled, Color3.new(
+                clamp(color.R * pulse, 0, 1), clamp(color.G * pulse, 0, 1), clamp(color.B * pulse, 0, 1)))
+        end
+        gradient.Color = GradientSequence(scaled)
+    else
+        gradient.Color = GradientSequence(GradientColors())
+    end
+    if not enabled then
+        gradient.Offset = Vector2.new(0, 0)
+        gradient.Rotation = entry.BaseRotation or 0
+    elseif style == "Flow" or style == "Shine" or style == "Rainbow" then
+        local cycle = (t * 0.22) % 2
+        gradient.Offset = Vector2.new(cycle - 1, 0)
+        gradient.Rotation = entry.BaseRotation or 0
+    elseif style == "Wave" then
+        gradient.Offset = Vector2.new(math.sin(t * 1.4) * 0.45, 0)
+        gradient.Rotation = (entry.BaseRotation or 0) + math.sin(t * 0.9) * 28
+    elseif style == "Aurora" then
+        gradient.Offset = Vector2.new(math.sin(t * 0.6) * 0.55, math.cos(t * 0.45) * 0.2)
+        gradient.Rotation = (entry.BaseRotation or 0) + math.sin(t * 0.35) * 40
+    else
+        gradient.Offset = Vector2.new(0, 0)
+        gradient.Rotation = entry.BaseRotation or 0
+    end
+end
+local function RefreshAllGradients(timeValue)
+    for index = #Library._gradientTargets, 1, -1 do
+        local entry = Library._gradientTargets[index]
+        if entry.Object and entry.Object.Parent then
+            RefreshGradientTarget(entry, timeValue)
+        else
+            table.remove(Library._gradientTargets, index)
+        end
+    end
+end
+local function AddAnimatedGradient(object, rotation, active)
+    -- Remove any glass gradient so two gradients never fight.
+    for _, child in ipairs(object:GetChildren()) do
+        if child:IsA("UIGradient") then child:Destroy() end
+    end
+    for index = #Library._glass, 1, -1 do
+        if Library._glass[index].Parent == object then table.remove(Library._glass, index) end
+    end
+    pcall(function() object.BackgroundColor3 = C(255, 255, 255) end)
+    pcall(function() object.Color = C(255, 255, 255) end)
+    local gradient = New("UIGradient", object, {
+        Name = "NovaAnimatedGradient",
+        Rotation = rotation or 0,
+        Transparency = NumberSequence.new(0),
+    })
+    local entry = {
+        Object = gradient, Parent = object,
+        BaseRotation = rotation or 0, Active = active ~= false,
+    }
+    table.insert(Library._gradientTargets, entry)
+    RefreshGradientTarget(entry)
+    return gradient, entry
+end
+local function SetGradientActive(object, active)
+    for _, entry in ipairs(Library._gradientTargets) do
+        if entry.Parent == object then
+            entry.Active = active == true
+            RefreshGradientTarget(entry)
+        end
+    end
+end
+local function RegisterVisualRefresher(callback)
+    table.insert(Library._visualRefreshers, callback)
+    return callback
+end
+local function RefreshVisuals()
+    for index = #Library._visualRefreshers, 1, -1 do
+        local ok = pcall(Library._visualRefreshers[index])
+        if not ok then table.remove(Library._visualRefreshers, index) end
+    end
+end
+function Library:GetGradientPalettes()
+    local out = {}
+    for _, name in ipairs(GradientPaletteNames) do table.insert(out, name) end
+    return out
+end
+function Library:GetAnimationStyles()
+    local out = {}
+    for _, name in ipairs(AnimationStyleNames) do table.insert(out, name) end
+    return out
+end
+function Library:SetAnimationStyle(name, silent)
+    for _, style in ipairs(AnimationStyleNames) do
+        if style == name then Library.Settings.AnimationStyle = name end
+    end
+    RefreshAllGradients()
+    if not silent then Library:SaveSettings() end
+end
+function Library:SetGradientPalette(name, silent)
+    for _, palette in ipairs(GradientPaletteNames) do
+        if palette == name then Library.Settings.GradientPalette = name end
+    end
+    RefreshAllGradients()
+    if not silent then Library:SaveSettings() end
+end
+local gradientClock = 0
+Connect(RunService.RenderStepped, function(delta)
+    gradientClock = gradientClock + (delta or 0.016)
+    if gradientClock < 1 / 30 then return end
+    gradientClock = 0
+    local style = Library.Settings.AnimationStyle or "Flow"
+    if Library.Settings.GradientEnabled == false or style == "Off" then return end
+    RefreshAllGradients()
+    for _, entry in ipairs(Library._glass) do
+        if entry.Animated and entry.Object and entry.Object.Parent then
+            local t = os.clock() * clamp((Library.Settings.AnimationSpeed or 100) / 100, 0.1, 3)
+            entry.Object.Offset = Vector2.new(math.sin(t * 0.5) * 0.35, 0)
+            entry.Object.Rotation = entry.BaseRotation + math.sin(t * 0.3) * 18
+        end
+    end
+end)
+
 
 local function RegisterThemeable(object, props)
     table.insert(Library._themeables, { Object = object, Props = props })
@@ -640,9 +877,10 @@ function Library:RegisterTheme(name, theme)
     return true
 end
 
+local ApplyGlassSettings
 function Library:SetTheme(name, silent)
     if not Themes[name] then
-        name = "Mac Dark"
+        name = "Nova Hybrid"
     end
     Library.CurrentThemeName = name
     local theme = EffectiveTheme()
@@ -656,18 +894,20 @@ function Library:SetTheme(name, silent)
                     props[prop] = value
                 end
             end
-            Tween(entry.Object, 0.35, props)
+            SetInstant(entry.Object, props)
         else
             table.remove(Library._themeables, index)
         end
     end
-    Library:RefreshGradients()
+    ApplyGlassSettings()
+    RefreshAllGradients()
+    RefreshVisuals()
     for _, window in ipairs(Library.Windows) do
         if window.UpdateAllTabsVisual then
-            window:UpdateAllTabsVisual()
+            window:UpdateAllTabsVisual(true)
         end
         if window.RefreshActiveChip then
-            window.RefreshActiveChip()
+            window.RefreshActiveChip(true)
         end
         if window.RefreshBackground then
             window.RefreshBackground()
@@ -708,254 +948,16 @@ local function ApplyCornerSettings()
     end
 end
 
-local function ApplyGlassSettings()
-    local material = Library.Settings.Material or "Solid"
-    local factor = Library.Settings.GlassStrength / 100
-    if material == "Solid" then
-        factor = factor * 0.7
-    elseif material == "Matte" then
-        factor = factor * 0.45
-    elseif material == "Ghost" then
-        factor = math.min(1.3, factor + 0.2)
-    end
+ApplyGlassSettings = function()
     for index = #Library._glass, 1, -1 do
         local entry = Library._glass[index]
         if entry.Object and entry.Object.Parent then
-            if entry.Object.Name == "NovaAnimatedGradient" then
-                -- animated accent gradient owns this UIGradient now
-            else
-                local shade = GlassShade(entry.Base, factor)
-                entry.Object.Color = ColorSequence.new({
-                    ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
-                    ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
-                    ColorSequenceKeypoint.new(1, Color3.fromRGB(shade, shade, shade)),
-                })
-                entry.Object.Transparency = NumberSequence.new(0)
-            end
+            entry.Object.Color = GlassShadeSequence(entry.Strength)
+            entry.Object.Transparency = NumberSequence.new(0)
         else
             table.remove(Library._glass, index)
         end
     end
-end
-
-
--- ============================================================
--- Animated gradient ("gradient berjalan")
--- Moving UIGradient on accent surfaces: window border, accent line,
--- section markers, tab indicator, toggle switch, slider fill, etc.
--- Styles: Off / Flow / Shine / Wave / Pulse / Rainbow / Aurora
--- ============================================================
-local GradientPalettes = {
-    Sunset = { C(255, 94, 98), C(255, 149, 0), C(255, 204, 0) },
-    Ocean = { C(0, 122, 255), C(0, 199, 190), C(90, 200, 250) },
-    Purple = { C(88, 86, 214), C(175, 82, 222), C(255, 45, 155) },
-    Candy = { C(255, 45, 155), C(90, 200, 250), C(255, 214, 10) },
-    Aurora = { C(0, 255, 170), C(0, 170, 255), C(175, 82, 222) },
-    Mono = { C(90, 90, 98), C(174, 174, 182), C(245, 245, 247) },
-}
-local AnimationStyles = { "Off", "Flow", "Shine", "Wave", "Pulse", "Rainbow", "Aurora" }
-local GradientPaletteNames = { "Accent", "Sunset", "Ocean", "Purple", "Candy", "Aurora", "Mono" }
-
-local function ShadeColor(color, factor)
-    return Color3.new(
-        clamp(color.R * factor, 0, 1),
-        clamp(color.G * factor, 0, 1),
-        clamp(color.B * factor, 0, 1))
-end
-
-local function LightenColor(color, amount)
-    return Color3.new(
-        clamp(color.R + (1 - color.R) * amount, 0, 1),
-        clamp(color.G + (1 - color.G) * amount, 0, 1),
-        clamp(color.B + (1 - color.B) * amount, 0, 1))
-end
-
-local function GradientColors()
-    local style = Library.Settings.AnimationStyle or "Flow"
-    local palette = Library.Settings.GradientPalette or "Accent"
-    if style == "Rainbow" then
-        local hue = ((Library._gradientTime or 0) * 0.08) % 1
-        return {
-            Color3.fromHSV(hue, 0.75, 1),
-            Color3.fromHSV((hue + 0.33) % 1, 0.75, 1),
-            Color3.fromHSV((hue + 0.66) % 1, 0.75, 1),
-        }
-    end
-    if style == "Aurora" and palette == "Accent" then
-        palette = "Aurora"
-    end
-    if GradientPalettes[palette] then
-        local colors = GradientPalettes[palette]
-        return { colors[1], colors[2], colors[3] }
-    end
-    local accent = EffectiveTheme().Accent or C(10, 132, 255)
-    return { ShadeColor(accent, 0.72), accent, LightenColor(accent, 0.45) }
-end
-
-local function GradientSequence()
-    local style = Library.Settings.AnimationStyle or "Flow"
-    local colors = GradientColors()
-    if style == "Shine" then
-        return ColorSequence.new({
-            ColorSequenceKeypoint.new(0, colors[1]),
-            ColorSequenceKeypoint.new(0.35, colors[2]),
-            ColorSequenceKeypoint.new(0.5, C(255, 255, 255)),
-            ColorSequenceKeypoint.new(0.65, colors[2]),
-            ColorSequenceKeypoint.new(1, colors[1]),
-        })
-    elseif style == "Pulse" then
-        return ColorSequence.new({
-            ColorSequenceKeypoint.new(0, colors[2]),
-            ColorSequenceKeypoint.new(0.5, colors[3]),
-            ColorSequenceKeypoint.new(1, colors[2]),
-        })
-    end
-    return ColorSequence.new({
-        ColorSequenceKeypoint.new(0, colors[1]),
-        ColorSequenceKeypoint.new(0.25, colors[2]),
-        ColorSequenceKeypoint.new(0.5, colors[3]),
-        ColorSequenceKeypoint.new(0.75, colors[2]),
-        ColorSequenceKeypoint.new(1, colors[1]),
-    })
-end
-
-local function RefreshGradient(entry)
-    if entry.Object and entry.Object.Parent then
-        entry.Object.Color = GradientSequence()
-        entry.Object.Transparency = NumberSequence.new(0)
-    end
-end
-
-function Library:RefreshGradients()
-    for index = #Library._gradientTargets, 1, -1 do
-        local entry = Library._gradientTargets[index]
-        if entry.Object and entry.Object.Parent then
-            RefreshGradient(entry)
-        else
-            table.remove(Library._gradientTargets, index)
-        end
-    end
-end
-
-local function AddAnimatedGradient(object, kind)
-    if not object then return nil end
-    for _, entry in ipairs(Library._gradientTargets) do
-        if entry.Parent == object then return entry.Object end
-    end
-    local gradient = nil
-    for _, child in ipairs(object:GetChildren()) do
-        if child:IsA("UIGradient") then
-            gradient = child
-            break
-        end
-    end
-    if not gradient then
-        gradient = New("UIGradient", object, { Transparency = NumberSequence.new(0) })
-    end
-    gradient.Name = "NovaAnimatedGradient"
-    gradient.Rotation = kind == "Vertical" and 90 or 0
-    gradient.Offset = Vector2.new(0, 0)
-    local entry = { Object = gradient, Parent = object, Kind = kind or "Accent" }
-    table.insert(Library._gradientTargets, entry)
-    RefreshGradient(entry)
-    return gradient
-end
-
-local function UpdateAnimatedGradients(dt)
-    local style = Library.Settings.AnimationStyle or "Flow"
-    local enabled = Library.Settings.GradientEnabled ~= false
-    local animate = enabled and Library.Settings.Animations and style ~= "Off"
-    Library._gradientTime = (Library._gradientTime or 0) + (animate and dt * (Library.Settings.AnimationSpeed / 100) or 0)
-    local t = Library._gradientTime
-    local phase = (t * 0.32) % 1
-    if style == "Rainbow" and animate then
-        Library:RefreshGradients()
-    end
-    for index = #Library._gradientTargets, 1, -1 do
-        local entry = Library._gradientTargets[index]
-        local gradient = entry.Object
-        if gradient and gradient.Parent and entry.Parent and entry.Parent.Parent then
-            local on = enabled
-            if entry.Kind == "Toggle" or entry.Kind == "Chip" then
-                on = enabled and entry.Parent:GetAttribute("NovaGradientOn") == true
-            end
-            gradient.Enabled = on
-            if on and animate then
-                if style == "Flow" or style == "Rainbow" then
-                    gradient.Rotation = 0
-                    gradient.Offset = Vector2.new(phase * 2 - 1, 0)
-                elseif style == "Shine" then
-                    gradient.Rotation = 25
-                    gradient.Offset = Vector2.new(((t * 0.45) % 1) * 2 - 1, 0)
-                elseif style == "Wave" then
-                    gradient.Rotation = math.sin(t * 1.6) * 18
-                    gradient.Offset = Vector2.new(math.sin(t * 1.6) * 0.7, math.cos(t * 1.3) * 0.25)
-                elseif style == "Pulse" then
-                    gradient.Rotation = 0
-                    gradient.Offset = Vector2.new(math.sin(t * 2.4) * 0.55, 0)
-                elseif style == "Aurora" then
-                    gradient.Rotation = 45 + math.sin(t * 0.9) * 25
-                    gradient.Offset = Vector2.new(math.sin(t * 0.9) * 0.6, math.cos(t * 0.7) * 0.6)
-                end
-            elseif on then
-                gradient.Offset = Vector2.new(0, 0)
-                gradient.Rotation = entry.Kind == "Vertical" and 90 or 0
-            end
-        else
-            table.remove(Library._gradientTargets, index)
-        end
-    end
-end
-
-function Library:UpdateGradients(dt)
-    UpdateAnimatedGradients(dt or 0.016)
-end
-
-function Library:GetDisplayModes()
-    return { "Auto", "Monitor", "Laptop", "Tablet", "Phone", "Phone Landscape", "Custom" }
-end
-
-function Library:GetAnimationStyles()
-    local out = {}
-    for _, name in ipairs(AnimationStyles) do table.insert(out, name) end
-    return out
-end
-
-function Library:GetGradientPalettes()
-    local out = {}
-    for _, name in ipairs(GradientPaletteNames) do table.insert(out, name) end
-    return out
-end
-
-function Library:SetAnimationStyle(style, silent)
-    local valid = false
-    for _, name in ipairs(AnimationStyles) do
-        if name == style then valid = true end
-    end
-    Library.Settings.AnimationStyle = valid and style or "Flow"
-    Library:RefreshGradients()
-    if not silent then Library:SaveSettings() end
-end
-
-function Library:SetGradientPalette(palette, silent)
-    local valid = false
-    for _, name in ipairs(GradientPaletteNames) do
-        if name == palette then valid = true end
-    end
-    Library.Settings.GradientPalette = valid and palette or "Accent"
-    Library:RefreshGradients()
-    if not silent then Library:SaveSettings() end
-end
-
-function Library:SetGradientEnabled(state, silent)
-    Library.Settings.GradientEnabled = state == true
-    Library:RefreshGradients()
-    if not silent then Library:SaveSettings() end
-end
-
-function Library:SetAnimationSpeed(percent, silent)
-    Library.Settings.AnimationSpeed = clamp(tonumber(percent) or 100, 25, 300)
-    if not silent then Library:SaveSettings() end
 end
 
 local MaterialNames = { "Solid", "Matte", "Acrylic", "Glass", "Ghost" }
@@ -974,7 +976,7 @@ function Library:SetMaterial(name, silent)
             valid = true
         end
     end
-    Library.Settings.Material = valid and name or "Solid"
+    Library.Settings.Material = valid and name or "Glass"
     ApplyGlassSettings()
     Library:SetTheme(Library.CurrentThemeName, true)
     if not silent then
@@ -1091,7 +1093,6 @@ end
 
 function Library:SaveConfig(name, silent)
     name = SanitizeName(name or Library._configName)
-    Library._configName = name
     if not HasFS() then
         if not silent then
             Library:Notify({ Title = "Config", Content = "Executor tidak mendukung filesystem.", Type = "Error" })
@@ -1103,15 +1104,20 @@ function Library:SaveConfig(name, silent)
     local ok = pcall(function()
         writefile(ConfigPath(name), Library:ExportConfig())
     end)
+    if ok then
+        Library._configName = name
+        Library:SaveSettings()
+    end
     if ok and not silent then
         Library:Notify({ Title = "Config", Content = "Saved profile: " .. name, Type = "Success" })
+    elseif not ok and not silent then
+        Library:Notify({ Title = "Config", Content = "Failed to save profile: " .. name, Type = "Error" })
     end
     return ok
 end
 
 function Library:LoadConfig(name, silent)
     name = SanitizeName(name or Library._configName)
-    Library._configName = name
     if not HasFS() or not isfile(ConfigPath(name)) then
         if not silent then
             Library:Notify({ Title = "Config", Content = "Profile not found: " .. name, Type = "Warning" })
@@ -1127,6 +1133,8 @@ function Library:LoadConfig(name, silent)
         end
         return false
     end
+    Library._configName = name
+    Library:SaveSettings()
     if not silent then
         Library:Notify({ Title = "Config", Content = "Loaded profile: " .. name, Type = "Success" })
     end
@@ -1157,9 +1165,12 @@ function Library:ListConfigs()
     return names
 end
 
-function Library:DeleteConfig(name)
+function Library:DeleteConfig(name, silent)
     name = SanitizeName(name or Library._configName)
     if not HasFS() or not isfile(ConfigPath(name)) then
+        if not silent then
+            Library:Notify({ Title = "Config", Content = "Profile not found: " .. name, Type = "Warning" })
+        end
         return false
     end
     local ok = pcall(function()
@@ -1171,7 +1182,15 @@ function Library:DeleteConfig(name)
             error("No delete function")
         end
     end)
+    if ok and Library._configName == name then
+        Library._configName = "default"
+        Library:SaveSettings()
+    end
     return ok
+end
+function Library:ConfigExists(name)
+    name = SanitizeName(name or Library._configName)
+    return HasFS() and isfile(ConfigPath(name)) == true
 end
 
 function Library:SaveSettings()
@@ -1180,7 +1199,6 @@ function Library:SaveSettings()
     end
     EnsureFolder(Library._configFolder)
     local data = {
-        SettingsVersion = "3.1",
         Theme = Library.CurrentThemeName,
         AccentName = Library.AccentName,
         AccentOverride = SerializeValue(Library.AccentOverride),
@@ -1218,15 +1236,20 @@ function Library:LoadSettings()
                 Library.Settings[key] = value
             end
         end
+        if decoded.Settings.SettingsVersion ~= 32 then
+            -- V3.2 migration: old Solid/fixed-size defaults become Glass + Auto.
+            Library.Settings.Material = "Glass"
+            Library.Settings.DisplayMode = "Auto"
+            Library.Settings.Language = NormalizeLanguage(Library.Settings.Language)
+            Library.Settings.Columns = clamp(tonumber(Library.Settings.Columns) or 2, 1, 4)
+            Library.Settings.Opacity = math.max(85, tonumber(Library.Settings.Opacity) or 100)
+            Library.Settings.SettingsVersion = 32
+        end
     end
-    if decoded.SettingsVersion ~= "3.1" then
-        -- V3.0 saved Glass/Ghost + low opacity could make the UI look broken.
-        Library.Settings.Material = "Solid"
-        Library.Settings.Opacity = 100
-        Library.Settings.GlassStrength = 90
-        Library._settingsMigrated = true
-    end
+    Library.Settings.Language = NormalizeLanguage(Library.Settings.Language)
+    Library.Settings.Columns = clamp(math.floor(tonumber(Library.Settings.Columns) or 2), 1, 4)
     Library.Settings.Opacity = clamp(tonumber(Library.Settings.Opacity) or 100, 55, 100)
+    Library.Settings.Scale = clamp(tonumber(Library.Settings.Scale) or 100, 70, 125)
     return true
 end
 
@@ -1378,7 +1401,6 @@ function Library:Notify(options, content, duration)
         ZIndex = 902,
     })
     AddCorner(bar, 99)
-    AddAnimatedGradient(bar, "Vertical")
     if not NotifyColors[options.Type] then
         RegisterRGB(bar, "BackgroundColor3")
         RegisterThemeable(bar, {
@@ -1430,7 +1452,6 @@ function Library:Notify(options, content, duration)
         BorderSizePixel = 0,
         ZIndex = 902,
     })
-    AddAnimatedGradient(progress, "Accent")
     if not NotifyColors[options.Type] then
         RegisterRGB(progress, "BackgroundColor3")
     end
@@ -2008,7 +2029,11 @@ Connect(RunService.RenderStepped, function(dt)
             end
         end
     end
-    UpdateAnimatedGradients(dt)
+    for _, entry in ipairs(Library._glass) do
+        if entry.Animated and entry.Object and entry.Object.Parent and Library.Settings.Animations then
+            entry.Object.Rotation = (entry.Object.Rotation + dt * 18) % 360
+        end
+    end
     fpsFrames = fpsFrames + 1
     fpsTimer = fpsTimer + dt
     if fpsTimer >= 0.5 then
@@ -2182,10 +2207,6 @@ local function ElementLabel(parent, text, size, position, weight, textSize, colo
     })
     RegisterFont(label, weight or "Medium")
     RegisterThemeable(label, { TextColor3 = colorKey or "TextPrimary" })
-    local rawText = tostring(text or "")
-    if Translations[rawText] or ReverseTranslations[rawText] then
-        RegisterLocalized(label, rawText, "Text")
-    end
     return label
 end
 
@@ -2202,104 +2223,117 @@ end
 -- ============================================================
 -- Window
 -- ============================================================
+-- ============================================================
+-- Display presets: Auto adapts to the actual screen by default
+-- ============================================================
+local DisplayNames = { "Auto", "Monitor", "Laptop", "Tablet", "Phone", "Phone Landscape", "Custom" }
+local function NormalizeDisplay(name)
+    local text = string.lower(tostring(name or "Auto"))
+    if text == "monitor" or text == "desktop" or text == "pc" then return "Monitor" end
+    if text == "laptop" then return "Laptop" end
+    if text == "tablet" or text == "ipad" then return "Tablet" end
+    if text == "phone" or text == "hp" or text == "mobile" then return "Phone" end
+    if text == "phone landscape" or text == "hp landscape" or text == "landscape" then return "Phone Landscape" end
+    if text == "custom" or text == "kustom" then return "Custom" end
+    return "Auto"
+end
+local function ViewportSize()
+    local camera = workspace.CurrentCamera
+    return camera and camera.ViewportSize or Vector2.new(1280, 720)
+end
+local function DisplaySize(mode, viewport)
+    mode = NormalizeDisplay(mode)
+    viewport = viewport or ViewportSize()
+    local w, h
+    if mode == "Monitor" then
+        w, h = 1020, 700
+    elseif mode == "Laptop" then
+        w, h = 880, 620
+    elseif mode == "Tablet" then
+        w, h = 760, 560
+    elseif mode == "Phone" then
+        w, h = 390, 640
+    elseif mode == "Phone Landscape" then
+        w, h = 760, 390
+    elseif mode == "Custom" then
+        w = tonumber(Library.Settings.WindowWidth) or 880
+        h = tonumber(Library.Settings.WindowHeight) or 620
+    else -- Auto
+        if viewport.X >= 1600 then
+            w, h = 1020, 700
+        elseif viewport.X >= 1280 then
+            w, h = 940, 660
+        elseif viewport.X >= 1024 then
+            w, h = 880, 620
+        elseif viewport.X >= 768 then
+            w, h = math.min(viewport.X - 24, 820), math.min(viewport.Y - 24, 600)
+        elseif viewport.X > viewport.Y then
+            w, h = math.min(viewport.X - 16, 760), math.min(viewport.Y - 16, 430)
+        else
+            w, h = math.min(viewport.X - 16, 560), math.min(viewport.Y - 16, 720)
+        end
+    end
+    w = clamp(w, 320, math.max(320, viewport.X - 12))
+    h = clamp(h, 300, math.max(300, viewport.Y - 12))
+    return math.floor(w), math.floor(h)
+end
+function Library:GetDisplayModes()
+    local out = {}
+    for _, name in ipairs(DisplayNames) do table.insert(out, name) end
+    return out
+end
+
+
 function Library:CreateWindow(options)
     options = options or {}
     Library._configFolder = SanitizeName(options.ConfigFolder or Library._configFolder)
     Library._configName = SanitizeName(options.ConfigName or Library._configName)
     Library._autoSave = options.AutoSave == true
     Library:LoadSettings()
-    if Library._settingsMigrated then
-        Library._settingsMigrated = false
-        Library:SaveSettings()
-    end
     if options.Theme and Themes[options.Theme] then Library.CurrentThemeName = options.Theme end
     if options.Accent then Library.AccentName = options.Accent end
     if options.Material then Library.Settings.Material = options.Material end
-    if options.Language or options.Bahasa then Library:SetLanguage(options.Language or options.Bahasa, true) end
-    if options.AnimationStyle then Library:SetAnimationStyle(options.AnimationStyle, true) end
-    if options.GradientPalette then Library:SetGradientPalette(options.GradientPalette, true) end
-    if options.AnimationSpeed then Library:SetAnimationSpeed(options.AnimationSpeed, true) end
-    if options.GradientEnabled ~= nil then Library.Settings.GradientEnabled = options.GradientEnabled == true end
-    if options.Scale then Library.Settings.Scale = clamp(tonumber(options.Scale) or 100, 60, 130) end
+    if options.Language then Library.Settings.Language = NormalizeLanguage(options.Language) end
+    if options.AnimationStyle then Library.Settings.AnimationStyle = options.AnimationStyle end
+    if options.GradientPalette then Library.Settings.GradientPalette = options.GradientPalette end
+    if options.Columns then Library.Settings.Columns = clamp(math.floor(tonumber(options.Columns) or 2), 1, 4) end
+    if options.Display or options.DisplayMode then
+        Library.Settings.DisplayMode = NormalizeDisplay(options.Display or options.DisplayMode)
+    elseif options.Size then
+        Library.Settings.DisplayMode = "Custom"
+        Library.Settings.WindowWidth = options.Size.X
+        Library.Settings.WindowHeight = options.Size.Y
+    end
+    Library.Settings.DisplayMode = NormalizeDisplay(Library.Settings.DisplayMode)
 
     local gui = GetMainGui()
     local theme = EffectiveTheme()
-    local function CurrentViewport()
-        return workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
-    end
-    local viewport = CurrentViewport()
-    local function NormalizeDisplayMode(mode)
-        mode = tostring(mode or "Auto")
-        if mode == "HP" or mode == "Mobile" or mode == "Handphone" then return "Phone" end
-        if mode == "HP Landscape" or mode == "Mobile Landscape" then return "Phone Landscape" end
-        if mode == "Desktop" or mode == "PC" then return "Monitor" end
-        if mode == "Otomatis" then return "Auto" end
-        if mode == "Kustom" then return "Custom" end
-        return mode
-    end
-    local function PresetSize(mode)
-        local vp = CurrentViewport()
-        mode = NormalizeDisplayMode(mode)
-        if mode == "Auto" then
-            if vp.X < 700 or (UserInputService.TouchEnabled and vp.Y > vp.X) then
-                mode = "Phone"
-            elseif vp.X < 920 then
-                mode = "Tablet"
-            else
-                mode = "Laptop"
-            end
-        end
-        if mode == "Monitor" then return Vector2.new(980, 680), 100, mode end
-        if mode == "Tablet" then return Vector2.new(760, 560), 95, mode end
-        if mode == "Phone" then
-            return Vector2.new(math.min(vp.X - 16, 430), math.min(vp.Y - 16, 700)), 92, mode
-        end
-        if mode == "Phone Landscape" then
-            return Vector2.new(math.min(vp.X - 16, 820), math.min(vp.Y - 16, 430)), 88, mode
-        end
-        if mode == "Custom" then
-            return Vector2.new(Library.Settings.WindowWidth or 880, Library.Settings.WindowHeight or 620),
-                Library.Settings.Scale or 100, mode
-        end
-        return Vector2.new(880, 620), 100, "Laptop"
-    end
-    local displayMode = NormalizeDisplayMode(options.Display or options.DisplayMode or options.Device or Library.Settings.DisplayMode or "Auto")
-    local requestedSize = options.Size
-    local presetScale = nil
-    if not requestedSize then
-        requestedSize, presetScale = PresetSize(displayMode)
-        if displayMode == "Phone" or displayMode == "Phone Landscape" or displayMode == "Tablet" then
-            Library.Settings.Scale = presetScale
-        end
-    elseif not (options.Display or options.DisplayMode or options.Device) then
-        displayMode = "Custom"
-    end
-    Library.Settings.DisplayMode = displayMode
-    local windowWidth = clamp(math.min(requestedSize.X, viewport.X - 12), 320, 1180)
-    local windowHeight = clamp(math.min(requestedSize.Y, viewport.Y - 12), 320, 820)
-    Library.Settings.WindowWidth = windowWidth
-    Library.Settings.WindowHeight = windowHeight
+    local viewport = ViewportSize()
+    local windowWidth, windowHeight = DisplaySize(Library.Settings.DisplayMode, viewport)
     local layout = options.Layout or "Side"
-    local sidebarWidth = layout == "Top" and 0
-        or (windowWidth < 560 and 64 or (windowWidth < 760 and 176 or (Library.Settings.Compact and 196 or 232)))
-    local contentWidth = windowWidth - sidebarWidth
-    local searchWidth = contentWidth >= 560 and 190 or (contentWidth >= 430 and 150 or 112)
-    local titleWidth = math.max(56, contentWidth - searchWidth - 92)
+    local function SidebarForWidth(width)
+        if layout == "Top" then return 0 end
+        if width < 560 then return 64 end
+        if width < 760 then return 176 end
+        return Library.Settings.Compact and 196 or 232
+    end
+    local sidebarWidth = SidebarForWidth(windowWidth)
+    local searchWidth = 190
+    local titleWidth = 200
 
     local Window = {
         Name = options.Name or "Nova UI", Tabs = {}, CurrentTab = nil,
-        SearchQuery = "", ActiveOnly = false, Minimized = false,
+        SearchQuery = "", ActiveOnly = false, Minimized = false, IsOpen = false,
         Width = windowWidth, Height = windowHeight, Layout = layout,
-        DisplayMode = displayMode,
+        DisplayMode = Library.Settings.DisplayMode,
+        ToggleKey = options.ToggleKey == nil and Enum.KeyCode.RightShift or options.ToggleKey,
+        Columns = Library.Settings.Columns,
         _tabOrder = 0, _firstTab = false, SidebarWidth = sidebarWidth,
-        _groupLabels = {}, _trafficLights = {},
+        _groups = {}, _traffic = {},
     }
-    Window._presetSize = PresetSize
-    Window._normalizeDisplayMode = NormalizeDisplayMode
-    Window._currentViewport = CurrentViewport
     table.insert(Library.Windows, Window)
     local function EffectiveCompact()
-        return Library.Settings.Compact or Window.Width < 640
+        return Library.Settings.Compact or Window.Width < 620
     end
     Window._effectiveCompact = EffectiveCompact
 
@@ -2315,11 +2349,7 @@ function Library:CreateWindow(options)
     AddGlass(mainFrame, 122, 0.92, true)
     RegisterThemeable(mainFrame, { BackgroundColor3 = "WindowBg", BackgroundTransparency = "WindowTransparency" })
     local mainStroke = AddStroke(mainFrame, 1, 0.35)
-    RegisterRGB(mainStroke, "Color")
-    RegisterThemeable(mainStroke, { Color = function(current)
-        return current.IsRGB and mainStroke.Color or current.ElementStroke
-    end })
-    AddAnimatedGradient(mainStroke, "Border")
+    AddAnimatedGradient(mainStroke, 0, true)
     local mainScale = AddScale(mainFrame)
     mainScale.Scale = Library.Settings.Scale / 100
     Window.Instance = mainFrame
@@ -2371,12 +2401,8 @@ function Library:CreateWindow(options)
 
     local titleLabel = ElementLabel(header, Window.Name, UDim2.new(0, titleWidth, 0, 22), UDim2.new(0, 54, 0, 7), "Bold", windowWidth < 500 and 13 or 15, "TextPrimary")
     titleLabel.ZIndex = 103
-    Window._header = header
-    Window._titleLabel = titleLabel
     local subtitleLabel = ElementLabel(header, options.Subtitle or "Nova UI Library", UDim2.new(0, titleWidth, 0, 14), UDim2.new(0, 54, 0, 28), "Medium", 10, "TextSecondary")
     subtitleLabel.ZIndex = 103
-    Window._subtitleLabel = subtitleLabel
-    Window._logo = logo
 
     local searchBox = New("TextBox", header, {
         Name = "Search", Size = UDim2.new(0, searchWidth, 0, 30),
@@ -2385,8 +2411,7 @@ function Library:CreateWindow(options)
         TextXAlignment = Enum.TextXAlignment.Left, ClearTextOnFocus = false,
         BorderSizePixel = 0, ZIndex = 104,
     })
-    AddCorner(searchBox, 7)
-    AddGlass(searchBox, 112, 0.92)
+    AddCorner(searchBox, 9)
     RegisterFont(searchBox, "Medium")
     RegisterThemeable(searchBox, {
         BackgroundColor3 = "ElementBg", BackgroundTransparency = "ElementTransparency",
@@ -2394,34 +2419,44 @@ function Library:CreateWindow(options)
     })
     local searchStroke = AddStroke(searchBox, 1, 0.42)
     RegisterThemeable(searchStroke, { Color = "ElementStroke" })
-    New("UIPadding", searchBox, { PaddingLeft = UDim.new(0, 28), PaddingRight = UDim.new(0, 10) })
-    local searchDot = New("Frame", searchBox, {
-        Size = UDim2.new(0, 7, 0, 7), Position = UDim2.new(0, 11, 0.5, -3),
-        BorderSizePixel = 0, ZIndex = 105,
+    New("UIPadding", searchBox, { PaddingLeft = UDim.new(0, 34), PaddingRight = UDim.new(0, 30) })
+    -- Luna-style magnifier icon image. No round dot, nothing overlaps the text:
+    -- icon sits in the left padding zone, clear button in the right padding zone.
+    local searchIcon = New("ImageLabel", searchBox, {
+        Name = "SearchIcon", Size = UDim2.new(0, 16, 0, 16),
+        Position = UDim2.new(0, 10, 0.5, -8),
+        BackgroundTransparency = 1, BorderSizePixel = 0,
+        Image = ResolveIcon("search"), ZIndex = 105,
     })
-    AddCorner(searchDot, 99)
-    RegisterRGB(searchDot, "BackgroundColor3")
-    RegisterThemeable(searchDot, { BackgroundColor3 = function(current)
-        return current.IsRGB and searchDot.BackgroundColor3 or current.Accent
-    end })
-    AddAnimatedGradient(searchDot, "Accent")
+    RegisterThemeable(searchIcon, { ImageColor3 = "TextSecondary" })
+    local searchClear = New("ImageButton", searchBox, {
+        Name = "SearchClear", Size = UDim2.new(0, 18, 0, 18),
+        Position = UDim2.new(1, -24, 0.5, -9),
+        BackgroundTransparency = 1, BorderSizePixel = 0,
+        Image = "rbxthumb://type=Asset&id=10734898355&w=150&h=150",
+        AutoButtonColor = false, Visible = false, ZIndex = 106,
+    })
+    RegisterThemeable(searchClear, { ImageColor3 = "TextSecondary" })
+    searchClear.MouseButton1Click:Connect(function()
+        searchBox.Text = ""
+        searchBox:ReleaseFocus()
+    end)
     searchBox:GetPropertyChangedSignal("Text"):Connect(function()
         Window.SearchQuery = string.lower(searchBox.Text or "")
+        searchClear.Visible = (searchBox.Text or "") ~= ""
         Window:ApplyElementFilter()
     end)
+    RegisterLocalized(searchBox, "PlaceholderText", "Search features...")
+    Window._searchIcon = searchIcon
+    Window._searchClear = searchClear
     Window.SearchBox = searchBox
-    RegisterLocalized(searchBox, "Search features...", "PlaceholderText")
 
     local accentLine = New("Frame", mainFrame, {
         Size = UDim2.new(1, -(sidebarWidth + 32), 0, 1), Position = UDim2.new(0, sidebarWidth + 16, 0, 51),
         BorderSizePixel = 0, ZIndex = 102,
     })
     AddCorner(accentLine, 99)
-    RegisterRGB(accentLine, "BackgroundColor3")
-    RegisterThemeable(accentLine, { BackgroundColor3 = function(current)
-        return current.IsRGB and accentLine.BackgroundColor3 or current.Accent
-    end })
-    AddAnimatedGradient(accentLine, "Accent")
+    AddAnimatedGradient(accentLine, 0, true)
     Window._accentLine = accentLine
 
     local sidebar = New("Frame", mainFrame, {
@@ -2438,6 +2473,7 @@ function Library:CreateWindow(options)
     local sidebarStroke = AddStroke(sidebar, 1, layout == "Top" and 0.45 or 1)
     RegisterThemeable(sidebarStroke, { Color = "ElementStroke" })
     Window._sidebar = sidebar
+    Window._header = header
     if layout ~= "Top" then
         local sidebarDivider = New("Frame", sidebar, {
             Size = UDim2.new(0, 1, 1, 0), Position = UDim2.new(1, -1, 0, 0),
@@ -2447,9 +2483,24 @@ function Library:CreateWindow(options)
             BackgroundColor3 = "ElementStroke",
             BackgroundTransparency = function() return 0.55 end,
         })
-        local menuLabel = ElementLabel(sidebar, "MENU",
-            UDim2.new(1, -32, 0, 14), UDim2.new(0, 16, 0, 44), "Bold", 9, "TextDark")
+        local menuHeader = New("Frame", sidebar, {
+            Name = "MenuHeader", Size = UDim2.new(1, -24, 0, 18),
+            Position = UDim2.new(0, 12, 0, 42),
+            BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 103,
+        })
+        local menuLabel = ElementLabel(menuHeader, "MENU",
+            UDim2.new(0, 42, 1, 0), UDim2.new(0, 4, 0, 0), "Bold", 9, "TextDark")
         menuLabel.ZIndex = 104
+        local menuLine = New("Frame", menuHeader, {
+            Name = "MenuDivider", Size = UDim2.new(1, -54, 0, 1),
+            Position = UDim2.new(0, 50, 0.5, 0),
+            BorderSizePixel = 0, ZIndex = 103,
+        })
+        RegisterThemeable(menuLine, {
+            BackgroundColor3 = "ElementStroke",
+            BackgroundTransparency = function() return 0.55 end,
+        })
+        Window._menuHeader = menuHeader
         Window._menuLabel = menuLabel
     end
 
@@ -2472,13 +2523,13 @@ function Library:CreateWindow(options)
         })
         AddCorner(avatar, 10)
         RegisterThemeable(avatar, { BackgroundColor3 = "ElementHoverBg" })
-        local displayLabel = ElementLabel(userCard, LocalPlayer.DisplayName, UDim2.new(1, -52, 0, 16), UDim2.new(0, 46, 0, 7), "Bold", 11, "TextPrimary")
-        displayLabel.ZIndex = 104
+        local userNameLabel = ElementLabel(userCard, LocalPlayer.DisplayName, UDim2.new(1, -52, 0, 16), UDim2.new(0, 46, 0, 7), "Bold", 11, "TextPrimary")
+        userNameLabel.ZIndex = 104
+        Window._userCard = userCard
+        Window._userAvatar = avatar
+        Window._userNameLabel = userNameLabel
         profileLabel = ElementLabel(userCard, "@" .. LocalPlayer.Name .. "  •  " .. Library._configName, UDim2.new(1, -52, 0, 13), UDim2.new(0, 46, 0, 24), "Medium", 9, "TextSecondary")
         profileLabel.ZIndex = 104
-        Window._userCard = userCard
-        Window._avatar = avatar
-        Window._userLabels = { displayLabel, profileLabel }
     end
     Window._profileLabel = profileLabel
 
@@ -2490,11 +2541,11 @@ function Library:CreateWindow(options)
         ScrollingDirection = layout == "Top" and Enum.ScrollingDirection.X or Enum.ScrollingDirection.Y,
         CanvasSize = UDim2.new(0, 0, 0, 0), ZIndex = 103,
     })
+    Window._tabContainer = tabContainer
     local tabLayout = New("UIListLayout", tabContainer, {
-        Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder,
         FillDirection = layout == "Top" and Enum.FillDirection.Horizontal or Enum.FillDirection.Vertical,
     })
-    Window._tabContainer = tabContainer
     tabLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
         if layout == "Top" then
             tabContainer.CanvasSize = UDim2.new(0, tabLayout.AbsoluteContentSize.X + 8, 0, 0)
@@ -2520,46 +2571,52 @@ function Library:CreateWindow(options)
 
     local contentTitle = ElementLabel(contentArea, Window.Name, UDim2.new(1, -150, 0, 20), UDim2.new(0, 16, 0, 9), "Bold", 15, "TextPrimary")
     contentTitle.ZIndex = 104
-    Window._contentTitle = contentTitle
-    local contentMeta = ElementLabel(contentArea, "0 " .. Localize("features"), UDim2.new(1, -150, 0, 13), UDim2.new(0, 16, 0, 30), "Medium", 10, "TextSecondary")
+    local contentMeta = ElementLabel(contentArea, "0 features", UDim2.new(1, -150, 0, 13), UDim2.new(0, 16, 0, 30), "Medium", 10, "TextSecondary")
     contentMeta.ZIndex = 104
-    Window._contentMeta = contentMeta
 
     local activeChip = New("TextButton", contentArea, {
         Size = UDim2.new(0, 92, 0, 26), Position = UDim2.new(1, -108, 0, 11),
-        Text = "Active Only", TextSize = 10, AutoButtonColor = false,
+        Text = "", AutoButtonColor = false, ClipsDescendants = true,
         BorderSizePixel = 0, ZIndex = 104,
     })
-    AddCorner(activeChip, 7)
+    AddCorner(activeChip, 8)
     AddGlass(activeChip, 112, 0.92)
-    RegisterFont(activeChip, "Bold")
+    local activeChipLabel = ElementLabel(activeChip, "Active Only",
+        UDim2.new(1, 0, 1, 0), UDim2.new(0, 0, 0, 0), "Bold", 10, "TextSecondary")
+    activeChipLabel.TextXAlignment = Enum.TextXAlignment.Center
+    activeChipLabel.ZIndex = 120
+    Window._activeChip = activeChip
+    Window._activeChipLabel = activeChipLabel
+    Window._contentTitle = contentTitle
+    Window._contentMeta = contentMeta
+    Window._titleLabel = titleLabel
+    Window._subtitleLabel = subtitleLabel
+    Window._logo = logo
     local chipStroke = AddStroke(activeChip, 1, 0.4)
     RegisterThemeable(chipStroke, { Color = "ElementStroke" })
     local chipScale = AddScale(activeChip)
     AddHover(activeChip, chipScale, 1.05)
     AddPress(activeChip, chipScale)
-    AddAnimatedGradient(activeChip, "Chip")
-    RegisterLocalized(activeChip, "Active Only", "Text")
-    local function RefreshActiveChip()
+    local function RefreshActiveChip(instant)
         local current = EffectiveTheme()
-        activeChip:SetAttribute("NovaGradientOn", Window.ActiveOnly)
+        local apply = instant and SetInstant or function(object, props) Tween(object, 0.18, props) end
         if Window.ActiveOnly then
-            Tween(activeChip, 0.2, {
+            apply(activeChip, {
                 BackgroundColor3 = current.IsRGB and activeChip.BackgroundColor3 or current.Accent,
-                BackgroundTransparency = 0, TextColor3 = C(255, 255, 255),
+                BackgroundTransparency = 0,
             })
+            apply(activeChipLabel, { TextColor3 = C(255, 255, 255) })
             if current.IsRGB then RegisterRGB(activeChip, "BackgroundColor3") end
         else
             UnregisterRGB(activeChip, "BackgroundColor3")
-            Tween(activeChip, 0.2, {
+            apply(activeChip, {
                 BackgroundColor3 = current.ElementBg,
                 BackgroundTransparency = current.ElementTransparency,
-                TextColor3 = current.TextSecondary,
             })
+            apply(activeChipLabel, { TextColor3 = current.TextSecondary })
         end
     end
     Window.RefreshActiveChip = RefreshActiveChip
-    Window._activeChip = activeChip
     RefreshActiveChip()
     activeChip.MouseButton1Click:Connect(function()
         Window.ActiveOnly = not Window.ActiveOnly
@@ -2627,190 +2684,192 @@ function Library:CreateWindow(options)
         end
         for _, row in ipairs(tab._rows or {}) do
             local anyVisible = false
-            for _, section in ipairs(tab._sections or {}) do
-                if section.Row == row and section.Card and section.Card.Visible then
+            for _, section in ipairs(row.Sections or {}) do
+                if section.Card and section.Card.Visible then
                     anyVisible = true
                 end
             end
             row.Frame.Visible = anyVisible
         end
-        contentTitle.Text = Localize(tabData.Name)
-        local meta = tostring(visible) .. " / " .. tostring(total) .. " " .. Localize("features")
-        if query ~= "" then meta = meta .. "  •  " .. Localize("search") end
-        if Window.ActiveOnly then meta = meta .. "  •  " .. Localize("active only") end
+        contentTitle.Text = LocalizeString(tabData.Name)
+        local indonesian = NormalizeLanguage(Library.Settings.Language) == "Indonesia"
+        local meta = tostring(visible) .. " / " .. tostring(total) .. (indonesian and " fitur" or " features")
+        if query ~= "" then meta = meta .. (indonesian and "  •  pencarian" or "  •  search") end
+        if Window.ActiveOnly then meta = meta .. (indonesian and "  •  aktif saja" or "  •  active only") end
         contentMeta.Text = meta
         if profileLabel then
             profileLabel.Text = "@" .. LocalPlayer.Name .. "  •  " .. Library._configName
         end
-        Window:_LayoutSections()
+        if tab._QueueLayout then tab:_QueueLayout() end
+    end
+    function Window.RefreshLocalized()
+        searchBox.PlaceholderText = LocalizeString("Search features...")
+        activeChipLabel.Text = LocalizeString("Active Only")
     end
 
-    function Window:SetUIScale(percent)
-        Library.Settings.Scale = clamp(tonumber(percent) or 100, 60, 130)
-        Tween(mainScale, 0.25, { Scale = Library.Settings.Scale / 100 })
-        Library:SaveSettings()
-    end
-
-    function Window:SetLanguage(language)
-        return Library:SetLanguage(language)
-    end
-
-    -- Two-column groupboxes stack into one column on narrow windows,
-    -- and split back into left/right when the window grows again.
-    function Window:_LayoutSections()
-        if Window._layingOutSections then return end
-        Window._layingOutSections = true
-        local contentWidth = Window.Width - (Window.SidebarWidth or 0)
-        local narrow = contentWidth < 620
-        Window._narrowSections = narrow
-        for _, tabData in ipairs(Window.Tabs) do
-            local tab = tabData.Tab
-            if tab then
-                for _, row in ipairs(tab._rows or {}) do
-                    if row.Full then
-                        row.Full.Card.Size = UDim2.new(1, 0, 0, 0)
-                        row.Full.Card.Position = UDim2.new(0, 0, 0, 0)
-                    elseif row.Left and row.Right then
-                        if narrow then
-                            row.Left.Card.Size = UDim2.new(1, 0, 0, 0)
-                            row.Left.Card.Position = UDim2.new(0, 0, 0, 0)
-                            local leftHeight = row.Left.Card.Visible and row.Left.Card.AbsoluteSize.Y or 0
-                            row.Right.Card.Size = UDim2.new(1, 0, 0, 0)
-                            row.Right.Card.Position = UDim2.new(0, 0, 0, leftHeight > 0 and leftHeight + 12 or 0)
-                        else
-                            row.Left.Card.Size = UDim2.new(0.5, -6, 0, 0)
-                            row.Left.Card.Position = UDim2.new(0, 0, 0, 0)
-                            row.Right.Card.Size = UDim2.new(0.5, -6, 0, 0)
-                            row.Right.Card.Position = UDim2.new(0.5, 6, 0, 0)
-                        end
-                    elseif row.Left then
-                        if narrow then
-                            row.Left.Card.Size = UDim2.new(1, 0, 0, 0)
-                        else
-                            row.Left.Card.Size = UDim2.new(0.5, -6, 0, 0)
-                        end
-                        row.Left.Card.Position = UDim2.new(0, 0, 0, 0)
-                    elseif row.Right then
-                        if narrow then
-                            row.Right.Card.Size = UDim2.new(1, 0, 0, 0)
-                            row.Right.Card.Position = UDim2.new(0, 0, 0, 0)
-                        else
-                            row.Right.Card.Size = UDim2.new(0.5, -6, 0, 0)
-                            row.Right.Card.Position = UDim2.new(0.5, 6, 0, 0)
-                        end
-                    end
-                end
-            end
-        end
-        Window._layingOutSections = false
-    end
-
-    function Window:_ApplyResponsive(animate)
-        local rail = layout ~= "Top" and Window.Width < 560
+    local minimizeBtn, closeBtn
+    function Window:ApplyResponsive()
+        local width, height = Window.Width, Window.Height
+        local sidebarWidthNow = SidebarForWidth(width)
+        Window.SidebarWidth = sidebarWidthNow
+        local rail = layout ~= "Top" and sidebarWidthNow <= 64
         Window._rail = rail
-        local sidebarW = 0
-        if layout ~= "Top" then
+        local effective = EffectiveCompact()
+        if layout == "Top" then
+            header.Size = UDim2.new(1, -20, 0, 58)
+            header.Position = UDim2.new(0, 10, 0, 10)
+            sidebar.Size = UDim2.new(1, -20, 0, 46)
+            sidebar.Position = UDim2.new(0, 10, 0, 78)
+            contentArea.Size = UDim2.new(1, -20, 1, -142)
+            contentArea.Position = UDim2.new(0, 10, 0, 132)
+            tabContainer.Size = UDim2.new(1, -16, 1, -16)
+            tabContainer.Position = UDim2.new(0, 8, 0, 8)
+            accentLine.Visible = false
+        else
+            header.Size = UDim2.new(1, -sidebarWidthNow, 0, 52)
+            header.Position = UDim2.new(0, sidebarWidthNow, 0, 0)
+            sidebar.Size = UDim2.new(0, sidebarWidthNow, 1, 0)
+            sidebar.Position = UDim2.new(0, 0, 0, 0)
+            contentArea.Size = UDim2.new(1, -sidebarWidthNow, 1, -52)
+            contentArea.Position = UDim2.new(0, sidebarWidthNow, 0, 52)
+            accentLine.Visible = true
+            accentLine.Size = UDim2.new(1, -(sidebarWidthNow + 32), 0, 1)
+            accentLine.Position = UDim2.new(0, sidebarWidthNow + 16, 0, 51)
+            if Window._menuHeader then Window._menuHeader.Visible = not rail end
+            if Window._userCard then Window._userCard.Visible = not rail end
             if rail then
-                sidebarW = 64
-            elseif Window.Width < 760 then
-                sidebarW = 176
-            elseif Library.Settings.Compact then
-                sidebarW = 196
+                tabContainer.Position = UDim2.new(0, 8, 0, 92)
+                tabContainer.Size = UDim2.new(1, -16, 1, -104)
             else
-                sidebarW = 232
+                tabContainer.Position = UDim2.new(0, 8, 0, 68)
+                tabContainer.Size = UDim2.new(1, -16, 1, -132)
             end
-        end
-        Window.SidebarWidth = sidebarW
-        local function SetProps(object, props)
-            if not object then return end
-            if animate then
-                Tween(object, 0.3, props)
-            else
-                for prop, value in pairs(props) do
-                    object[prop] = value
+            for index, btn in ipairs(Window._traffic) do
+                if rail then
+                    btn.Position = UDim2.new(0.5, -6, 0, 12 + (index - 1) * 22)
+                else
+                    btn.Position = UDim2.new(0, 16 + (index - 1) * 20, 0, 16)
                 end
             end
         end
-        if layout ~= "Top" then
-            SetProps(sidebar, { Size = UDim2.new(0, sidebarW, 1, 0) })
-            SetProps(header, {
-                Size = UDim2.new(1, -sidebarW, 0, 52),
-                Position = UDim2.new(0, sidebarW, 0, 0),
-            })
-            SetProps(contentArea, {
-                Size = UDim2.new(1, -sidebarW, 1, -52),
-                Position = UDim2.new(0, sidebarW, 0, 52),
-            })
-            SetProps(accentLine, {
-                Size = UDim2.new(1, -(sidebarW + 32), 0, 1),
-                Position = UDim2.new(0, sidebarW + 16, 0, 51),
-            })
-        end
-        local contentWidth = Window.Width - sidebarW
-        local searchW = contentWidth >= 560 and 190 or (contentWidth >= 430 and 150 or 112)
+        local headerWidth = layout == "Top" and (width - 20) or (width - sidebarWidthNow)
+        local searchW = clamp(math.floor(headerWidth * 0.32), 104, 210)
+        if headerWidth < 420 then searchW = 104 end
+        local titleW = math.max(48, headerWidth - searchW - 156)
+        logo.Position = UDim2.new(0, 14, 0.5, -14)
+        titleLabel.Size = UDim2.new(0, titleW, 0, 22)
+        titleLabel.Position = UDim2.new(0, 52, 0, 7)
+        titleLabel.TextSize = width < 560 and 13 or 15
+        subtitleLabel.Size = UDim2.new(0, titleW, 0, 14)
+        subtitleLabel.Position = UDim2.new(0, 52, 0, 28)
+        subtitleLabel.Visible = headerWidth > 430
         searchBox.Size = UDim2.new(0, searchW, 0, 30)
-        searchBox.Position = UDim2.new(1, -(searchW + 16), 0.5, -15)
-        titleLabel.Size = UDim2.new(0, math.max(48, contentWidth - searchW - 92), 0, 22)
-        subtitleLabel.Size = titleLabel.Size
-        subtitleLabel.Visible = contentWidth > 380
-        if Window._logo then Window._logo.Visible = contentWidth > 320 end
-        if Window._menuLabel then Window._menuLabel.Visible = not rail end
-        for _, label in ipairs(Window._groupLabels or {}) do
-            label.Visible = not rail
+        searchBox.Position = UDim2.new(1, -(searchW + 92), 0.5, -15)
+        if minimizeBtn then
+            minimizeBtn.Visible = true
+            minimizeBtn.Position = UDim2.new(1, -80, 0.5, -16)
         end
-        for index, btn in ipairs(Window._trafficLights or {}) do
-            if rail then
-                btn.Size = UDim2.new(0, 10, 0, 10)
-                btn.Position = UDim2.new(0, 7 + (index - 1) * 18, 0, 14)
-            else
-                btn.Size = UDim2.new(0, 12, 0, 12)
-                btn.Position = UDim2.new(0, 16 + (index - 1) * 20, 0, 16)
+        if closeBtn then
+            closeBtn.Visible = true
+            closeBtn.Position = UDim2.new(1, -44, 0.5, -16)
+        end
+        contentTitle.Size = UDim2.new(1, -124, 0, 20)
+        contentMeta.Size = UDim2.new(1, -124, 0, 13)
+        activeChip.Position = UDim2.new(1, -108, 0, 11)
+        for _, group in ipairs(Window._groups) do
+            if group.Frame then
+                group.Frame.Visible = not rail
+                group.Frame.Size = UDim2.new(1, 0, 0, 22)
             end
         end
-        if Window._userCard then
-            Window._userCard.Size = UDim2.new(1, -16, 0, 46)
-        end
-        if Window._avatar then
-            if rail then
-                Window._avatar.AnchorPoint = Vector2.new(0.5, 0.5)
-                Window._avatar.Position = UDim2.new(0.5, 0, 0.5, 0)
-            else
-                Window._avatar.AnchorPoint = Vector2.new(0, 0)
-                Window._avatar.Position = UDim2.new(0, 7, 0.5, -16)
-            end
-        end
-        for _, label in ipairs(Window._userLabels or {}) do
-            label.Visible = not rail
-        end
-        local effective = EffectiveCompact()
         for _, tabData in ipairs(Window.Tabs) do
             if layout == "Top" then
                 tabData.Button.Size = UDim2.new(0, effective and 104 or 122, 1, 0)
             else
-                tabData.Button.Size = UDim2.new(1, 0, 0, rail and 38 or (effective and 30 or 34))
+                tabData.Button.Size = UDim2.new(1, 0, 0, effective and 32 or 38)
             end
-            tabData.Label.Visible = not rail
-            if tabData.IconLabel then
-                if rail then
-                    tabData.IconLabel.AnchorPoint = Vector2.new(0.5, 0.5)
-                    tabData.IconLabel.Position = UDim2.new(0.5, 0, 0.5, 0)
-                else
-                    tabData.IconLabel.AnchorPoint = Vector2.new(0, 0)
-                    tabData.IconLabel.Position = UDim2.new(0, 10, 0.5, -9)
-                end
-            end
-            if tabData.IconImage then
-                if rail then
-                    tabData.IconImage.AnchorPoint = Vector2.new(0.5, 0.5)
-                    tabData.IconImage.Position = UDim2.new(0.5, 0, 0.5, 0)
-                else
-                    tabData.IconImage.AnchorPoint = Vector2.new(0, 0)
-                    tabData.IconImage.Position = UDim2.new(0, 12, 0.5, -8)
-                end
+            if tabData.Label then tabData.Label.Visible = not rail end
+            if tabData.Divider then tabData.Divider.Visible = not rail end
+            if tabData.IconBg then
+                tabData.IconBg.Position = rail and UDim2.new(0.5, -12, 0.5, -12)
+                    or UDim2.new(0, 7, 0.5, -12)
             end
             if tabData.Tab and tabData.Tab._layout then
-                tabData.Tab._layout.Padding = UDim.new(0, effective and 8 or 12)
+                tabData.Tab._layout.Padding = UDim.new(0, effective and 8 or 10)
             end
+            if tabData.Tab and tabData.Tab._QueueLayout then
+                tabData.Tab:_QueueLayout()
+            end
+        end
+        return rail
+    end
+    function Window:SetDisplayPreset(mode, silent)
+        mode = NormalizeDisplay(mode)
+        Library.Settings.DisplayMode = mode
+        Window.DisplayMode = mode
+        local w, h = DisplaySize(mode, ViewportSize())
+        Window.Width, Window.Height = w, h
+        Window.Minimized = false
+        Tween(mainFrame, 0.34, {
+            Size = UDim2.new(0, w, 0, h),
+            Position = UDim2.new(0.5, -w / 2, 0.5, -h / 2),
+        })
+        Window:ApplyResponsive()
+        task.delay(0.36, function() Window:ApplyResponsive() end)
+        if not silent then Library:SaveSettings() end
+        return mode
+    end
+    Window.SetDisplayMode = Window.SetDisplayPreset
+    function Window:SetColumns(count, silent)
+        count = clamp(math.floor(tonumber(count) or 2), 1, 4)
+        Library.Settings.Columns = count
+        Window.Columns = count
+        for _, tabData in ipairs(Window.Tabs) do
+            if tabData.Tab then tabData.Tab:SetColumns(count, true) end
+        end
+        if not silent then Library:SaveSettings() end
+        return count
+    end
+    function Window:SetLanguage(name)
+        return Library:SetLanguage(name)
+    end
+    local camera = workspace.CurrentCamera
+    if camera then
+        Connect(camera:GetPropertyChangedSignal("ViewportSize"), function()
+            local vp = ViewportSize()
+            if NormalizeDisplay(Library.Settings.DisplayMode) == "Auto" then
+                local w, h = DisplaySize("Auto", vp)
+                Window.Width, Window.Height = w, h
+                if not Window.Minimized then
+                    mainFrame.Size = UDim2.new(0, w, 0, h)
+                end
+                local pos = mainFrame.Position
+                local x = clamp(pos.X.Scale * vp.X + pos.X.Offset, 0, math.max(0, vp.X - w))
+                local y = clamp(pos.Y.Scale * vp.Y + pos.Y.Offset, 0, math.max(0, vp.Y - h))
+                mainFrame.Position = UDim2.new(0, x, 0, y)
+            else
+                Window.Width = math.min(Window.Width, math.max(320, vp.X - 12))
+                Window.Height = math.min(Window.Height, math.max(300, vp.Y - 12))
+                if not Window.Minimized then
+                    mainFrame.Size = UDim2.new(0, Window.Width, 0, Window.Height)
+                end
+            end
+            Window:ApplyResponsive()
+        end)
+    end
+
+
+    function Window:SetUIScale(percent)
+        Library.Settings.Scale = clamp(tonumber(percent) or 100, 70, 125)
+        Tween(mainScale, 0.25, { Scale = Library.Settings.Scale / 100 })
+        Library:SaveSettings()
+    end
+
+    function Window:SetCompactMode(state)
+        Library.Settings.Compact = state == true
+        local effective = EffectiveCompact()
+        Window:ApplyResponsive()
+        for _, tabData in ipairs(Window.Tabs) do
             if tabData.Tab then
                 for _, item in ipairs(tabData.Tab._elements) do
                     if item.Kind == "Button" or item.Kind == "Toggle" or item.Kind == "Input"
@@ -2821,94 +2880,30 @@ function Library:CreateWindow(options)
                         end
                     end
                 end
+                if tabData.Tab._QueueLayout then tabData.Tab:_QueueLayout() end
             end
         end
-        if Window._activeChip then
-            Window._activeChip.Visible = contentWidth > 360
-            Window._activeChip.Size = UDim2.new(0, contentWidth > 520 and 92 or 78, 0, 26)
-            Window._activeChip.Position = UDim2.new(1, -(contentWidth > 520 and 108 or 94), 0, 11)
-        end
-        if Window._contentTitle then
-            Window._contentTitle.Size = UDim2.new(1, contentWidth > 360 and -150 or -32, 0, 20)
-        end
-        if Window._contentMeta then
-            Window._contentMeta.Size = UDim2.new(1, contentWidth > 360 and -150 or -32, 0, 13)
-        end
-        Window:_LayoutSections()
-    end
-
-    function Window:SetSize(width, height, sizeOptions)
-        sizeOptions = sizeOptions or {}
-        local vp = Window._currentViewport()
-        Window.Width = clamp(math.floor(tonumber(width) or Window.Width), 320, math.max(320, math.min(1180, vp.X - 12)))
-        Window.Height = clamp(math.floor(tonumber(height) or Window.Height), 320, math.max(320, math.min(820, vp.Y - 12)))
-        Library.Settings.WindowWidth = Window.Width
-        Library.Settings.WindowHeight = Window.Height
-        if sizeOptions.Mode then
-            Window.DisplayMode = Window._normalizeDisplayMode(sizeOptions.Mode)
-            Library.Settings.DisplayMode = Window.DisplayMode
-        end
-        local props = { Size = UDim2.new(0, Window.Width, 0, Window.Minimized and 52 or Window.Height) }
-        if sizeOptions.Center then
-            props.Position = UDim2.new(0.5, -Window.Width / 2, 0.5, -Window.Height / 2)
-        end
-        if sizeOptions.Animate then
-            Tween(mainFrame, 0.32, props)
-        else
-            for prop, value in pairs(props) do mainFrame[prop] = value end
-        end
-        Window:_ApplyResponsive(sizeOptions.Animate)
-        if not sizeOptions.Silent then Library:SaveSettings() end
-        return Window.Width, Window.Height
-    end
-
-    function Window:SetDisplayPreset(mode)
-        mode = Window._normalizeDisplayMode(mode or "Auto")
-        local size, scale = Window._presetSize(mode)
-        Window.DisplayMode = mode
-        Library.Settings.DisplayMode = mode
-        if scale and mode ~= "Custom" then
-            Library.Settings.Scale = scale
-            Tween(mainScale, 0.25, { Scale = scale / 100 })
-        end
-        Window:SetSize(size.X, size.Y, { Animate = true, Center = true, Mode = mode })
-        return mode
-    end
-    Window.SetDisplayMode = Window.SetDisplayPreset
-    Window.SetDevicePreset = Window.SetDisplayPreset
-
-    function Window:SetCompactMode(state)
-        Library.Settings.Compact = state == true
-        Window:_ApplyResponsive(true)
         Library:SaveSettings()
     end
 
-    if workspace.CurrentCamera and workspace.CurrentCamera.GetPropertyChangedSignal then
-        Connect(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"), function()
-            if Library.Settings.DisplayMode == "Auto" then
-                Window:SetDisplayPreset("Auto")
-            else
-                Window:SetSize(Window.Width, Window.Height, { Silent = true })
-            end
-        end)
-    end
-
-    local minimizeBtn = New("ImageButton", header, {
+    minimizeBtn = New("ImageButton", header, {
         Size = UDim2.new(0, 32, 0, 32), Position = UDim2.new(1, -80, 0.5, -16),
         Image = "rbxthumb://type=Asset&id=6031094670&w=150&h=150",
         AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 104,
     })
     AddCorner(minimizeBtn, 99)
     RegisterThemeable(minimizeBtn, { ImageColor3 = "TextSecondary", BackgroundColor3 = "ElementBg", BackgroundTransparency = "ElementTransparency" })
-    local closeBtn = New("ImageButton", header, {
+    closeBtn = New("ImageButton", header, {
         Size = UDim2.new(0, 32, 0, 32), Position = UDim2.new(1, -44, 0.5, -16),
         Image = "rbxthumb://type=Asset&id=10734898355&w=150&h=150",
         AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 104,
     })
     AddCorner(closeBtn, 99)
     RegisterThemeable(closeBtn, { ImageColor3 = "TextSecondary", BackgroundColor3 = "ElementBg", BackgroundTransparency = "ElementTransparency" })
-    minimizeBtn.Visible = layout == "Top"
-    closeBtn.Visible = layout == "Top"
+    minimizeBtn.Visible = true
+    closeBtn.Visible = true
+    Window._minimizeBtn = minimizeBtn
+    Window._closeBtn = closeBtn
     local minimizeScale, closeScale = AddScale(minimizeBtn), AddScale(closeBtn)
     AddHover(minimizeBtn, minimizeScale, 1.1)
     AddHover(closeBtn, closeScale, 1.1)
@@ -2928,113 +2923,101 @@ function Library:CreateWindow(options)
     AddGlass(floating, 120, 0.9)
     RegisterThemeable(floating, { BackgroundColor3 = "HeaderBg", BackgroundTransparency = "HeaderTransparency" })
     local floatingStroke = AddStroke(floating, 1.4, 0.2)
-    RegisterRGB(floatingStroke, "Color")
-    RegisterThemeable(floatingStroke, { Color = function(current)
-        return current.IsRGB and floatingStroke.Color or current.Accent
-    end })
-    AddAnimatedGradient(floatingStroke, "Border")
+    AddAnimatedGradient(floatingStroke, 0, true)
     local floatingScale = AddScale(floating)
     AddHover(floating, floatingScale, 1.08)
     AddPress(floating, floatingScale)
     EnableDrag(floating, floating)
     Window.FloatingButton = floating
 
-    -- Resize: corner grip + right edge + bottom edge (touch friendly)
-    local resizing, resizeMode, resizeStart = false, "Corner", Vector3.new()
-    local resizeSize = Vector2.new(Window.Width, Window.Height)
-    local function BeginResize(mode)
-        return function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                resizing = true
-                resizeMode = mode
-                resizeStart = input.Position
-                resizeSize = Vector2.new(Window.Width, Window.Height)
-                mainFrame:SetAttribute("DragLocked", true)
-            end
-        end
-    end
     local resizeHandle = New("Frame", mainFrame, {
-        Name = "ResizeHandle", Size = UDim2.new(0, 34, 0, 34),
-        Position = UDim2.new(1, -34, 1, -34), BackgroundTransparency = 1,
-        BorderSizePixel = 0, Active = true, ZIndex = 112,
+        Name = "ResizeHandle", Size = UDim2.new(0, 22, 0, 22),
+        Position = UDim2.new(1, -22, 1, -22), BackgroundTransparency = 1,
+        BorderSizePixel = 0, Active = true, ZIndex = 110,
     })
-    for dotIndex = 0, 2 do
-        local dot = New("Frame", resizeHandle, {
-            Size = UDim2.new(0, 5, 0, 5),
-            Position = UDim2.new(1, -10 - dotIndex * 7, 1, -10 - dotIndex * 7),
-            BorderSizePixel = 0, ZIndex = 113,
+    for gripIndex = 1, 3 do
+        local grip = New("Frame", resizeHandle, {
+            Size = UDim2.new(0, 3 + gripIndex * 4, 0, 2),
+            Position = UDim2.new(1, -(5 + gripIndex * 4), 1, -(4 + gripIndex * 4)),
+            Rotation = -45, BorderSizePixel = 0, ZIndex = 111,
         })
-        AddCorner(dot, 99)
-        RegisterRGB(dot, "BackgroundColor3")
-        RegisterThemeable(dot, {
-            BackgroundColor3 = function(current)
-                return current.IsRGB and dot.BackgroundColor3 or current.Accent
-            end,
-            BackgroundTransparency = function() return 0.15 end,
+        AddCorner(grip, 99)
+        RegisterThemeable(grip, {
+            BackgroundColor3 = "Accent",
+            BackgroundTransparency = function() return 0.3 end,
         })
-        AddAnimatedGradient(dot, "Accent")
     end
-    local resizeRight = New("Frame", mainFrame, {
-        Name = "ResizeRight", Size = UDim2.new(0, 10, 1, -40),
-        Position = UDim2.new(1, -10, 0, 20), BackgroundTransparency = 1,
-        BorderSizePixel = 0, Active = true, ZIndex = 111,
-    })
-    local resizeBottom = New("Frame", mainFrame, {
-        Name = "ResizeBottom", Size = UDim2.new(1, -40, 0, 10),
-        Position = UDim2.new(0, 20, 1, -10), BackgroundTransparency = 1,
-        BorderSizePixel = 0, Active = true, ZIndex = 111,
-    })
-    resizeHandle.InputBegan:Connect(BeginResize("Corner"))
-    resizeRight.InputBegan:Connect(BeginResize("Right"))
-    resizeBottom.InputBegan:Connect(BeginResize("Bottom"))
+    local resizing, resizeStart = false, Vector3.new()
+    local resizeSize = Vector2.new(windowWidth, windowHeight)
+    resizeHandle.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            resizing = true
+            resizeStart = input.Position
+            resizeSize = Vector2.new(Window.Width, Window.Height)
+        end
+    end)
     Connect(UserInputService.InputChanged, function(input)
         if resizing and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
             local delta = input.Position - resizeStart
-            local newWidth = resizeMode == "Bottom" and Window.Width or resizeSize.X + delta.X
-            local newHeight = resizeMode == "Right" and Window.Height or resizeSize.Y + delta.Y
-            Window.DisplayMode = "Custom"
+            local vp = ViewportSize()
+            Window.Width = clamp(resizeSize.X + delta.X, 320, math.max(320, vp.X - 12))
+            Window.Height = clamp(resizeSize.Y + delta.Y, 300, math.max(300, vp.Y - 12))
             Library.Settings.DisplayMode = "Custom"
-            Window:SetSize(newWidth, newHeight, { Silent = true })
+            Window.DisplayMode = "Custom"
+            Library.Settings.WindowWidth = Window.Width
+            Library.Settings.WindowHeight = Window.Height
+            if not Window.Minimized then
+                mainFrame.Size = UDim2.new(0, Window.Width, 0, Window.Height)
+            end
+            Window:ApplyResponsive()
         end
     end)
     Connect(UserInputService.InputEnded, function(input)
-        if resizing and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            if resizing then Library:SaveSettings() end
             resizing = false
-            mainFrame:SetAttribute("DragLocked", false)
-            Library:SaveSettings()
         end
     end)
-    Window._resizeHandle = resizeHandle
 
     Window._openToken = 0
     function Window:Open()
+        Window.IsOpen = true
         Window._openToken = Window._openToken + 1
         local token = Window._openToken
         floating.Visible = false
-        local home = mainFrame.Position
+        local home = mainFrame:GetAttribute("NovaHomePosition") or mainFrame.Position
         mainFrame.Size = UDim2.new(0, Window.Width, 0, Window.Minimized and 52 or Window.Height)
         mainFrame.Position = UDim2.new(home.X.Scale, home.X.Offset, home.Y.Scale, home.Y.Offset + 16)
         mainFrame.Visible = true
         mainScale.Scale = 0.97 * (Library.Settings.Scale / 100)
         Tween(mainFrame, 0.34, { Position = home })
         Tween(mainScale, 0.34, { Scale = Library.Settings.Scale / 100 })
+        Window:ApplyResponsive()
         task.delay(0.35, function()
-            if Window._openToken == token then
+            if Window._openToken == token and Window.IsOpen then
                 mainFrame.Position = home
+                mainFrame:SetAttribute("NovaHomePosition", home)
             end
         end)
     end
     function Window:Close()
+        if not Window.IsOpen and not mainFrame.Visible then
+            floating.Visible = true
+            return
+        end
+        Window.IsOpen = false
         Window._openToken = Window._openToken + 1
         local token = Window._openToken
         local home = mainFrame.Position
+        mainFrame:SetAttribute("NovaHomePosition", home)
+        floating.Visible = true
         Tween(mainFrame, 0.24, {
             Position = UDim2.new(home.X.Scale, home.X.Offset, home.Y.Scale, home.Y.Offset + 12),
         }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
         Tween(mainScale, 0.24, { Scale = 0.97 * (Library.Settings.Scale / 100) },
             Enum.EasingStyle.Quad, Enum.EasingDirection.In)
         task.delay(0.25, function()
-            if Window._openToken ~= token then return end
+            if Window._openToken ~= token or Window.IsOpen then return end
             mainFrame.Visible = false
             mainFrame.Position = home
             mainScale.Scale = Library.Settings.Scale / 100
@@ -3044,11 +3027,13 @@ function Library:CreateWindow(options)
         end)
     end
     function Window:Toggle()
-        if mainFrame.Visible then Window:Close() else Window:Open() end
+        if Window.IsOpen then Window:Close() else Window:Open() end
     end
     function Window:SetVisible(state)
         if state then Window:Open() else Window:Close() end
     end
+    Window.Show = Window.Open
+    Window.Hide = Window.Close
     minimizeBtn.MouseButton1Click:Connect(function()
         Window.Minimized = not Window.Minimized
         Tween(minimizeBtn, 0.3, { Rotation = Window.Minimized and 180 or 0 })
@@ -3064,7 +3049,12 @@ function Library:CreateWindow(options)
     end)
     EnableDrag(header, mainFrame)
     if layout ~= "Top" then
-        EnableDrag(sidebar, mainFrame)
+        local dragStrip = New("Frame", sidebar, {
+            Name = "DragStrip", Size = UDim2.new(1, 0, 0, 40),
+            Position = UDim2.new(0, 0, 0, 0),
+            BackgroundTransparency = 1, BorderSizePixel = 0, Active = true, ZIndex = 101,
+        })
+        EnableDrag(dragStrip, mainFrame)
         local maximized = false
         local restoreSize = Vector2.new(Window.Width, Window.Height)
         local restorePos = mainFrame.Position
@@ -3077,7 +3067,7 @@ function Library:CreateWindow(options)
             AddCorner(btn, 99)
             AddHover(btn)
             btn.MouseButton1Click:Connect(action)
-            table.insert(Window._trafficLights, btn)
+            table.insert(Window._traffic, btn)
             return btn
         end
         TrafficLight(16, C(250, 93, 86), function() Window:Close() end)
@@ -3090,49 +3080,68 @@ function Library:CreateWindow(options)
             if maximized then
                 restoreSize = Vector2.new(Window.Width, Window.Height)
                 restorePos = mainFrame.Position
-                local vp = Window._currentViewport()
-                Window:SetSize(math.min(vp.X - 24, 1180), math.min(vp.Y - 24, 820),
-                    { Animate = true, Center = true, Silent = true })
+                local vp = ViewportSize()
+                Window.Width = math.min(vp.X - 24, 1180)
+                Window.Height = math.min(vp.Y - 24, 820)
+                Tween(mainFrame, 0.34, {
+                    Size = UDim2.new(0, Window.Width, 0, Window.Height),
+                    Position = UDim2.new(0.5, -Window.Width / 2, 0.5, -Window.Height / 2),
+                })
             else
-                Window:SetSize(restoreSize.X, restoreSize.Y, { Animate = true, Silent = true })
-                Tween(mainFrame, 0.34, { Position = restorePos })
+                Window.Width, Window.Height = restoreSize.X, restoreSize.Y
+                Tween(mainFrame, 0.34, {
+                    Size = UDim2.new(0, Window.Width, 0, Window.Height),
+                    Position = restorePos,
+                })
             end
+            Window:ApplyResponsive()
+            task.delay(0.36, function() Window:ApplyResponsive() end)
         end)
     end
-    if options.ToggleKey then
-        Connect(UserInputService.InputBegan, function(input, gameProcessed)
-            if gameProcessed or UserInputService:GetFocusedTextBox() then return end
-            if input.KeyCode == options.ToggleKey then Window:Toggle() end
-        end)
-    end
+    Connect(UserInputService.InputBegan, function(input, gameProcessed)
+        if gameProcessed or UserInputService:GetFocusedTextBox() then return end
+        if Window.ToggleKey and Window.ToggleKey ~= Enum.KeyCode.Unknown
+            and input.KeyCode == Window.ToggleKey then
+            Window:Toggle()
+        end
+    end)
 
-    function Window:UpdateAllTabsVisual()
+    function Window:UpdateAllTabsVisual(instant)
         local current = EffectiveTheme()
+        local apply = instant and SetInstant or function(object, props) Tween(object, 0.2, props) end
         for _, tabData in ipairs(Window.Tabs) do
             local selected = Window.CurrentTab == tabData
             if selected then
-                Tween(tabData.Button, 0.22, {
+                apply(tabData.Button, {
                     BackgroundColor3 = current.ElementHoverBg,
                     BackgroundTransparency = current.ElementHoverTransparency,
                 })
-                Tween(tabData.Label, 0.22, { TextColor3 = current.TextPrimary })
-                Tween(tabData.Indicator, 0.22, {
-                    BackgroundColor3 = current.IsRGB and tabData.Indicator.BackgroundColor3 or current.Accent,
-                    BackgroundTransparency = 0,
-                })
-                if current.IsRGB then RegisterRGB(tabData.Indicator, "BackgroundColor3") end
-                if tabData.IconLabel then Tween(tabData.IconLabel, 0.22, { TextColor3 = current.Accent }) end
-                if tabData.IconImage then Tween(tabData.IconImage, 0.22, { ImageColor3 = current.TextPrimary }) end
+                apply(tabData.Label, { TextColor3 = current.TextPrimary })
+                apply(tabData.Indicator, { BackgroundTransparency = 0 })
+                SetGradientActive(tabData.Indicator, true)
+                if tabData.IconBg then
+                    apply(tabData.IconBg, {
+                        BackgroundColor3 = current.Accent,
+                        BackgroundTransparency = 0.82,
+                    })
+                end
+                if tabData.IconImage then apply(tabData.IconImage, { ImageColor3 = current.Accent }) end
+                if tabData.Stroke then apply(tabData.Stroke, { Transparency = 0.35 }) end
             else
-                UnregisterRGB(tabData.Indicator, "BackgroundColor3")
-                Tween(tabData.Button, 0.22, {
+                apply(tabData.Button, {
                     BackgroundColor3 = current.ElementBg,
                     BackgroundTransparency = 1,
                 })
-                Tween(tabData.Label, 0.25, { TextColor3 = current.TextSecondary })
-                Tween(tabData.Indicator, 0.25, { BackgroundTransparency = 1 })
-                if tabData.IconLabel then Tween(tabData.IconLabel, 0.25, { TextColor3 = current.TextSecondary }) end
-                if tabData.IconImage then Tween(tabData.IconImage, 0.25, { ImageColor3 = current.TextSecondary }) end
+                apply(tabData.Label, { TextColor3 = current.TextSecondary })
+                apply(tabData.Indicator, { BackgroundTransparency = 1 })
+                if tabData.IconBg then
+                    apply(tabData.IconBg, {
+                        BackgroundColor3 = current.ElementBg,
+                        BackgroundTransparency = current.ElementTransparency,
+                    })
+                end
+                if tabData.IconImage then apply(tabData.IconImage, { ImageColor3 = current.TextSecondary }) end
+                if tabData.Stroke then apply(tabData.Stroke, { Transparency = 0.72 }) end
             end
         end
     end
@@ -3167,23 +3176,41 @@ function Library:CreateWindow(options)
         Window.CurrentTab = tabData
         Window:UpdateAllTabsVisual()
         Window:ApplyElementFilter()
+        if tabData.Tab and tabData.Tab._QueueLayout then tabData.Tab:_QueueLayout() end
     end
 
     function Window:TabGroup(name)
         if type(name) == "table" then name = name.Name or name.Title or "Group" end
         Window._tabOrder = Window._tabOrder + 1
-        local groupLabel = ElementLabel(tabContainer, string.upper(tostring(name or "Group")),
-            UDim2.new(1, -16, 0, 20), UDim2.new(0, 0, 0, 0), "Bold", 9, "TextDark")
-        groupLabel.LayoutOrder = Window._tabOrder
+        local groupFrame = New("Frame", tabContainer, {
+            Name = "TabGroup", Size = UDim2.new(1, 0, 0, 22),
+            BackgroundTransparency = 1, BorderSizePixel = 0,
+            LayoutOrder = Window._tabOrder, ZIndex = 103,
+        })
+        local groupLabel = ElementLabel(groupFrame, string.upper(tostring(name or "Group")),
+            UDim2.new(0, 72, 1, 0), UDim2.new(0, 4, 0, 2), "Bold", 9, "TextDark")
         groupLabel.ZIndex = 104
-        groupLabel.Visible = not Window._rail
-        table.insert(Window._groupLabels, groupLabel)
-        local group = { Name = tostring(name or "Group"), Window = Window }
+        RegisterLocalized(groupLabel, "Text", string.upper(tostring(name or "Group")))
+        local groupLine = New("Frame", groupFrame, {
+            Name = "GroupDivider", Size = UDim2.new(1, -84, 0, 1),
+            Position = UDim2.new(0, 80, 0.5, 1),
+            BorderSizePixel = 0, ZIndex = 103,
+        })
+        RegisterThemeable(groupLine, {
+            BackgroundColor3 = "ElementStroke",
+            BackgroundTransparency = function() return 0.6 end,
+        })
+        local group = {
+            Name = tostring(name or "Group"), Window = Window,
+            Frame = groupFrame, Label = groupLabel, Divider = groupLine,
+        }
+        table.insert(Window._groups, group)
         function group:Tab(tabName, icon)
             return Window:CreateTab(tabName, icon)
         end
         group.CreateTab = group.Tab
         group.AddTab = group.Tab
+        Window:ApplyResponsive()
         return group
     end
     Window.CreateTabGroup = Window.TabGroup
@@ -3197,84 +3224,202 @@ function Library:CreateWindow(options)
         Window._tabOrder = Window._tabOrder + 1
         local Tab = {
             Name = tostring(name or "Tab"), Window = Window,
+            Columns = clamp(math.floor(tonumber(Window.Columns) or 2), 1, 4),
             _elements = {}, _sections = {}, _order = 0, _pendingSection = nil, _rows = {}, _lastRow = nil,
+            _layoutQueued = false,
         }
-        local tabContent = New("ScrollingFrame", contentArea, {
+        local tabContent, contentLayout
+        local function EffectiveColumns(requested, contentWidth)
+            requested = clamp(math.floor(tonumber(requested) or 2), 1, 4)
+            if contentWidth < 500 then return 1 end
+            if contentWidth < 740 then return math.min(requested, 2) end
+            if contentWidth < 920 then return math.min(requested, 3) end
+            return requested
+        end
+        function Tab:_SectionHeight(section)
+            if not section.Card or not section.Card.Visible then return 0 end
+            local bodyHeight = 0
+            if section.Body and section.Body.Visible then
+                if section._animating then
+                    bodyHeight = section.Body.AbsoluteSize.Y
+                elseif section.BodyLayout then
+                    bodyHeight = section.BodyLayout.AbsoluteContentSize.Y + 10
+                end
+            end
+            return math.max(36, 36 + bodyHeight, section.Card.AbsoluteSize.Y)
+        end
+        function Tab:_RefreshCanvas()
+            if not tabContent or not contentLayout then return end
+            local total = 0
+            local visibleChildren = 0
+            for _, child in ipairs(tabContent:GetChildren()) do
+                if child:IsA("GuiObject") and child.Visible then
+                    visibleChildren = visibleChildren + 1
+                    total = total + child.AbsoluteSize.Y
+                end
+            end
+            if visibleChildren > 1 then
+                total = total + (visibleChildren - 1) * contentLayout.Padding.Offset
+            end
+            total = math.max(total, contentLayout.AbsoluteContentSize.Y)
+            tabContent.CanvasSize = UDim2.new(0, 0, 0, total + 18)
+        end
+        function Tab:_LayoutSections()
+            if not tabContent then return end
+            local contentWidth = tabContent.AbsoluteSize.X
+            if contentWidth <= 0 then
+                contentWidth = math.max(280, Window.Width - Window.SidebarWidth - 24)
+            end
+            local gap = EffectiveCompact() and 8 or 12
+            for _, row in ipairs(Tab._rows) do
+                if row.Frame.Visible then
+                    local effective = EffectiveColumns(row.Columns or Tab.Columns, contentWidth)
+                    local lines = {}
+                    local maxLine = 0
+                    for _, section in ipairs(row.Sections) do
+                        if section.Card and section.Card.Visible then
+                            local slot = math.max(0, (section.ColumnIndex or 1) - 1)
+                            local line = math.floor(slot / effective)
+                            local col = slot % effective
+                            local span = clamp(section.Span or 1, 1, effective - col)
+                            section.Card.Size = UDim2.new(span / effective, gap * (span - effective) / effective, 0, 0)
+                            local height = Tab:_SectionHeight(section)
+                            lines[line] = math.max(lines[line] or 0, height)
+                            maxLine = math.max(maxLine, line)
+                            section._layoutLine = line
+                            section._layoutCol = col
+                            section._layoutSpan = span
+                            section._layoutEffective = effective
+                        end
+                    end
+                    local y = 0
+                    local lineY = {}
+                    for line = 0, maxLine do
+                        lineY[line] = y
+                        y = y + (lines[line] or 0) + gap
+                    end
+                    for _, section in ipairs(row.Sections) do
+                        if section.Card and section.Card.Visible and section._layoutLine ~= nil then
+                            local col = section._layoutCol
+                            local effectiveNow = section._layoutEffective
+                            section.Card.Position = UDim2.new(
+                                col / effectiveNow, col * gap / effectiveNow,
+                                0, lineY[section._layoutLine] or 0)
+                        end
+                    end
+                    row.Frame.Size = UDim2.new(1, -6, 0, math.max(0, y - gap))
+                else
+                    row.Frame.Size = UDim2.new(1, -6, 0, 0)
+                end
+            end
+            Tab:_RefreshCanvas()
+        end
+        function Tab:_QueueLayout()
+            if Tab._layoutQueued then return end
+            Tab._layoutQueued = true
+            task.defer(function()
+                Tab._layoutQueued = false
+                Tab:_LayoutSections()
+                task.defer(function() Tab:_LayoutSections() end)
+            end)
+        end
+        function Tab:SetColumns(count, silent)
+            count = clamp(math.floor(tonumber(count) or 2), 1, 4)
+            Tab.Columns = count
+            for _, section in ipairs(Tab._sections) do
+                if not section._explicitColumns and not section.Full then
+                    section.RequestedColumns = count
+                    if section.Row then section.Row.Columns = count end
+                end
+            end
+            Tab:_QueueLayout()
+            if not silent then
+                Library.Settings.Columns = count
+                Library:SaveSettings()
+            end
+            return count
+        end
+        tabContent = New("ScrollingFrame", contentArea, {
             Name = Tab.Name, Size = UDim2.new(1, -16, 1, -62),
             Position = UDim2.new(0, 8, 0, 54), BackgroundTransparency = 1,
-            BorderSizePixel = 0, ScrollBarThickness = 3,
-            ScrollBarImageTransparency = 0.45,
+            BorderSizePixel = 0, ScrollBarThickness = 4,
+            ScrollBarImageTransparency = 0.4,
             CanvasSize = UDim2.new(0, 0, 0, 0), Visible = false, ZIndex = 103,
         })
         RegisterThemeable(tabContent, { ScrollBarImageColor3 = "ElementStroke" })
-        local contentLayout = New("UIListLayout", tabContent, {
+        contentLayout = New("UIListLayout", tabContent, {
             Padding = UDim.new(0, EffectiveCompact() and 8 or 12),
             SortOrder = Enum.SortOrder.LayoutOrder,
         })
         Tab.Frame = tabContent
         Tab._layout = contentLayout
         contentLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-            tabContent.CanvasSize = UDim2.new(0, 0, 0, contentLayout.AbsoluteContentSize.Y + 10)
+            Tab:_QueueLayout()
+        end)
+        tabContent:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+            Tab:_QueueLayout()
         end)
 
         local tabButton = New("TextButton", tabContainer, {
             Size = layout == "Top" and UDim2.new(0, EffectiveCompact() and 104 or 122, 1, 0)
-                or UDim2.new(1, 0, 0, EffectiveCompact() and 30 or 34),
+                or UDim2.new(1, 0, 0, EffectiveCompact() and 32 or 38),
             Text = "", AutoButtonColor = false, BorderSizePixel = 0,
             LayoutOrder = Window._tabOrder, ClipsDescendants = true, ZIndex = 104,
         })
-        AddCorner(tabButton, 7)
+        AddCorner(tabButton, 8)
         AddGlass(tabButton, 118, 0.94)
-        local tabStroke = AddStroke(tabButton, 1, 1)
+        local tabStroke = AddStroke(tabButton, 1, 0.72)
         RegisterThemeable(tabStroke, { Color = "ElementStroke" })
         local indicator = New("Frame", tabButton, {
-            Size = UDim2.new(0, 3, 0, 16), Position = UDim2.new(0, 0, 0.5, 0),
-            AnchorPoint = Vector2.new(0, 0.5), BackgroundColor3 = C(255, 255, 255),
-            BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 105,
+            Size = UDim2.new(0, 3, 0, 18), Position = UDim2.new(0, 0, 0.5, 0),
+            AnchorPoint = Vector2.new(0, 0.5), BackgroundTransparency = 1,
+            BorderSizePixel = 0, ZIndex = 105,
         })
         AddCorner(indicator, 99)
-        AddAnimatedGradient(indicator, "Vertical")
-        local iconImage, iconLabel = nil, nil
-        local hasIcon = icon ~= nil and icon ~= ""
-        if hasIcon and tostring(icon):find("^rbx") then
-            iconImage = New("ImageLabel", tabButton, {
-                Size = UDim2.new(0, 16, 0, 16), Position = UDim2.new(0, 12, 0.5, -8),
-                BackgroundTransparency = 1, BorderSizePixel = 0,
-                Image = tostring(icon), ZIndex = 105,
-            })
-        elseif hasIcon then
-            local glyphs = {
-                home = "⌂", settings = "⚙", eye = "◎", visual = "◎", visuals = "◎",
-                combat = "✛", aim = "✛", player = "♟", players = "♟", universal = "◐",
-                globe = "◐", world = "◐", script = "≡", scripts = "≡", music = "♪",
-                search = "⌕", star = "★", heart = "♥", bolt = "⚡", zap = "⚡",
-                shield = "⛨", box = "▣", folder = "▤", user = "♟", config = "⚙",
-                misc = "☰", main = "⌂", info = "ⓘ", warning = "⚠",
-            }
-            iconLabel = ElementLabel(tabButton, glyphs[string.lower(tostring(icon))] or string.upper(string.sub(tostring(icon), 1, 1)),
-                UDim2.new(0, 18, 0, 18), UDim2.new(0, 10, 0.5, -9), "Bold", 13, "TextSecondary")
-            iconLabel.TextXAlignment = Enum.TextXAlignment.Center
-            iconLabel.ZIndex = 105
-        end
+        AddAnimatedGradient(indicator, 90, true)
+        local iconBg = New("Frame", tabButton, {
+            Name = "TabIconBg", Size = UDim2.new(0, 24, 0, 24),
+            Position = UDim2.new(0, 7, 0.5, -12),
+            BorderSizePixel = 0, ZIndex = 105,
+        })
+        AddCorner(iconBg, 7)
+        AddGlass(iconBg, 118, 0.94)
+        RegisterThemeable(iconBg, { BackgroundColor3 = "ElementBg", BackgroundTransparency = "ElementTransparency" })
+        local iconImage = New("ImageLabel", iconBg, {
+            Name = "TabIcon", Size = UDim2.new(0, 16, 0, 16),
+            Position = UDim2.new(0.5, -8, 0.5, -8),
+            BackgroundTransparency = 1, BorderSizePixel = 0,
+            Image = ResolveIcon(icon, Tab.Name), ZIndex = 120,
+        })
+        RegisterThemeable(iconImage, { ImageColor3 = "TextSecondary" })
         local tabLabel = ElementLabel(tabButton, Tab.Name,
-            UDim2.new(1, hasIcon and -40 or -24, 1, 0),
-            UDim2.new(0, hasIcon and 34 or 14, 0, 0), "Bold", 12, "TextSecondary")
-        tabLabel.ZIndex = 105
+            UDim2.new(1, -46, 1, 0), UDim2.new(0, 38, 0, 0), "Bold", 12, "TextSecondary")
+        tabLabel.ZIndex = 120
+        local tabDivider = New("Frame", tabButton, {
+            Name = "TabDivider", Size = UDim2.new(1, -24, 0, 1),
+            Position = UDim2.new(0, 12, 1, -1),
+            BorderSizePixel = 0, ZIndex = 105,
+        })
+        RegisterThemeable(tabDivider, {
+            BackgroundColor3 = "ElementStroke",
+            BackgroundTransparency = function() return 0.68 end,
+        })
         local tabScale = AddScale(tabButton)
         AddHover(tabButton, tabScale, 1.025)
         AddPress(tabButton, tabScale)
 
         local tabData = {
             Name = Tab.Name, Button = tabButton, Label = tabLabel,
-            IconLabel = iconLabel, IconImage = iconImage,
-            Indicator = indicator, Frame = tabContent, Tab = Tab,
+            IconImage = iconImage, IconBg = iconBg, Divider = tabDivider,
+            Stroke = tabStroke, Indicator = indicator, Frame = tabContent, Tab = Tab,
         }
         Tab._data = tabData
         table.insert(Window.Tabs, tabData)
-        Window:_ApplyResponsive(false)
         tabButton.MouseButton1Click:Connect(function()
             Window:SelectTab(tabData)
         end)
+        Window:ApplyResponsive()
+        Window:UpdateAllTabsVisual(true)
 
         function Tab:_NextOrder()
             Tab._order = Tab._order + 1
@@ -3327,6 +3472,7 @@ function Library:CreateWindow(options)
             if Window.CurrentTab and Window.CurrentTab.Tab == Tab then
                 Window:ApplyElementFilter()
             end
+            Tab:_QueueLayout()
             return element, stroke, scale, item
         end
 
@@ -3365,39 +3511,79 @@ function Library:CreateWindow(options)
             }
             table.insert(Tab._sections, section)
 
-            local column = sectionOptions.Column or sectionOptions.Side or "Auto"
-            local row, side
-            local function NewRow()
+            -- Custom columns: Column = 1|2|3|4|"Left"|"Right"|"Full"|"Auto",
+            -- Columns = 1..4 (per row), Span = 1..4.
+            local columnRaw = sectionOptions.Column or sectionOptions.Side or "Auto"
+            local explicitColumns = sectionOptions.Columns ~= nil
+            local requestedColumns = clamp(math.floor(tonumber(sectionOptions.Columns) or Tab.Columns or 2), 1, 4)
+            local columnIndex, isFull = nil, false
+            if type(columnRaw) == "number" then
+                columnIndex = clamp(math.floor(columnRaw), 1, 4)
+                requestedColumns = math.max(requestedColumns, columnIndex)
+            elseif columnRaw == "Full" then
+                isFull = true
+                requestedColumns = 1
+                columnIndex = 1
+            elseif columnRaw == "Left" then
+                columnIndex = 1
+                requestedColumns = math.max(requestedColumns, 2)
+            elseif columnRaw == "Right" then
+                columnIndex = 2
+                requestedColumns = math.max(requestedColumns, 2)
+            end
+            local row
+            local function NewRow(columns, full)
                 local frame = New("Frame", tabContent, {
                     Name = "SectionRow", Size = UDim2.new(1, -6, 0, 0),
-                    AutomaticSize = Enum.AutomaticSize.Y,
+                    AutomaticSize = Enum.AutomaticSize.None,
                     LayoutOrder = Tab:_NextOrder(), BackgroundTransparency = 1,
                     BorderSizePixel = 0, ClipsDescendants = false, ZIndex = 103,
                 })
-                local record = { Frame = frame, Left = nil, Right = nil, Full = nil }
+                local record = { Frame = frame, Sections = {}, Columns = columns, Full = full == true }
                 table.insert(Tab._rows, record)
                 Tab._lastRow = record
                 return record
             end
-            if column == "Full" then
-                row, side = NewRow(), "Full"
-            elseif column == "Right" and Tab._lastRow and not Tab._lastRow.Right and not Tab._lastRow.Full then
-                row, side = Tab._lastRow, "Right"
-            elseif column == "Left" then
-                row, side = NewRow(), "Left"
-            elseif Tab._lastRow and Tab._lastRow.Left and not Tab._lastRow.Right and not Tab._lastRow.Full then
-                row, side = Tab._lastRow, "Right"
-            else
-                row, side = NewRow(), "Left"
+            local function SlotFree(record, index)
+                for _, existing in ipairs(record.Sections) do
+                    if existing.ColumnIndex == index then return false end
+                end
+                return true
             end
-            row[side] = section
+            if isFull then
+                row = NewRow(1, true)
+            elseif columnIndex then
+                local last = Tab._lastRow
+                if last and not last.Full and last.Columns == requestedColumns and SlotFree(last, columnIndex) then
+                    row = last
+                else
+                    row = NewRow(requestedColumns, false)
+                end
+            else -- Auto: fill the current row, then start a new one
+                local last = Tab._lastRow
+                if last and not last.Full and last.Columns == requestedColumns
+                    and #last.Sections < last.Columns then
+                    row = last
+                    columnIndex = #last.Sections + 1
+                    while not SlotFree(row, columnIndex) do columnIndex = columnIndex + 1 end
+                else
+                    row = NewRow(requestedColumns, false)
+                    columnIndex = 1
+                end
+            end
             section.Row = row
-            section.Column = side
+            section.ColumnIndex = columnIndex
+            section.Column = columnIndex
+            section.Full = isFull
+            section.RequestedColumns = requestedColumns
+            section._explicitColumns = explicitColumns
+            section.Span = clamp(math.floor(tonumber(sectionOptions.Span) or 1), 1, 4)
+            table.insert(row.Sections, section)
 
             local card = New("Frame", row.Frame, {
                 Name = "Section_" .. section.Name,
-                Size = side == "Full" and UDim2.new(1, 0, 0, 0) or UDim2.new(0.5, -6, 0, 0),
-                Position = side == "Right" and UDim2.new(0.5, 6, 0, 0) or UDim2.new(0, 0, 0, 0),
+                Size = UDim2.new(1, 0, 0, 0),
+                Position = UDim2.new(0, 0, 0, 0),
                 AutomaticSize = Enum.AutomaticSize.Y,
                 ClipsDescendants = true,
                 BorderSizePixel = 0, ZIndex = 103,
@@ -3409,10 +3595,6 @@ function Library:CreateWindow(options)
             RegisterThemeable(cardStroke, { Color = "ElementStroke" })
             section.Card = card
             section.Instance = card
-            card:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-                if Window._narrowSections then Window:_LayoutSections() end
-            end)
-            Window:_LayoutSections()
 
             local header = New("TextButton", card, {
                 Name = "SectionHeader", Size = UDim2.new(1, 0, 0, 36),
@@ -3425,11 +3607,7 @@ function Library:CreateWindow(options)
                 BorderSizePixel = 0, ZIndex = 105,
             })
             AddCorner(accentBar, 99)
-            RegisterRGB(accentBar, "BackgroundColor3")
-            RegisterThemeable(accentBar, { BackgroundColor3 = function(current)
-                return current.IsRGB and accentBar.BackgroundColor3 or current.Accent
-            end })
-            AddAnimatedGradient(accentBar, "Vertical")
+            AddAnimatedGradient(accentBar, 90, true)
             local label = ElementLabel(header, section.Name,
                 UDim2.new(1, -110, 0, 18), UDim2.new(0, 22, 0, 3), "Bold", 12, "TextPrimary")
             label.ZIndex = 105
@@ -3441,8 +3619,10 @@ function Library:CreateWindow(options)
             end
             local countPill = New("Frame", header, {
                 Size = UDim2.new(0, 26, 0, 18), Position = UDim2.new(1, -66, 0.5, -9),
-                BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 105,
+                BorderSizePixel = 0, ZIndex = 105,
             })
+            AddCorner(countPill, 6)
+            RegisterThemeable(countPill, { BackgroundColor3 = "ElementBg", BackgroundTransparency = "ElementTransparency" })
             local countLabel = ElementLabel(countPill, "0",
                 UDim2.new(1, 0, 1, 0), UDim2.new(0, 0, 0, 0), "Bold", 9, "TextSecondary")
             countLabel.TextXAlignment = Enum.TextXAlignment.Center
@@ -3472,6 +3652,16 @@ function Library:CreateWindow(options)
             })
             section.Body = body
             section.BodyLayout = bodyLayout
+            bodyLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+                Tab:_QueueLayout()
+            end)
+            local lastCardHeight = 0
+            card:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+                if math.abs(card.AbsoluteSize.Y - lastCardHeight) > 1 then
+                    lastCardHeight = card.AbsoluteSize.Y
+                    Tab:_QueueLayout()
+                end
+            end)
 
             local item = {
                 Instance = card, IsSectionHeader = true, Section = section,
@@ -3485,6 +3675,7 @@ function Library:CreateWindow(options)
 
             local function AnimateCollapse()
                 section._animating = true
+                Tab:_QueueLayout()
                 Tween(chevron, 0.28, { Rotation = section.Collapsed and -90 or 0 })
                 if section.Collapsed then
                     local startHeight = body.AbsoluteSize.Y
@@ -3829,7 +4020,6 @@ local function CreateButtonRow(Tab, ...)
         AddGlass(button, 112, 0.92)
         RegisterFont(button, "Bold")
         if buttonData.Primary then
-            AddAnimatedGradient(button, "Accent")
             RegisterRGB(button, "BackgroundColor3")
             RegisterThemeable(button, {
                 BackgroundColor3 = function(theme)
@@ -3875,7 +4065,6 @@ local function CreateToggle(Tab, ...)
     })
     AddCorner(switch, 99)
     AddGlass(switch, 112, 0.92)
-    AddAnimatedGradient(switch, "Toggle")
     local switchStroke = AddStroke(switch, 1, 0.4)
     RegisterThemeable(switchStroke, { Color = "ElementStroke" })
     local knob = New("Frame", switch, {
@@ -3887,7 +4076,6 @@ local function CreateToggle(Tab, ...)
     local controller
     local function UpdateVisual(animate)
         frame:SetAttribute("NovaActive", value)
-        switch:SetAttribute("NovaGradientOn", value)
         local current = EffectiveTheme()
         if value then
             RegisterRGB(switch, "BackgroundColor3")
@@ -3987,7 +4175,6 @@ local function CreateSlider(Tab, ...)
     })
     AddCorner(fill, 99)
     AddGlass(fill, 90, 0.48)
-    AddAnimatedGradient(fill, "Accent")
     RegisterRGB(fill, "BackgroundColor3")
     RegisterThemeable(fill, { BackgroundColor3 = function(theme)
         return theme.IsRGB and fill.BackgroundColor3 or theme.Accent
@@ -4090,7 +4277,6 @@ local function CreateRangeSlider(Tab, ...)
         RegisterThemeable(track, { BackgroundColor3 = "SidebarBg", BackgroundTransparency = "SidebarTransparency" })
         local fill = New("Frame", track, { Size = UDim2.new(0, 0, 1, 0), BorderSizePixel = 0, ZIndex = 107 })
         AddCorner(fill, 99)
-        AddAnimatedGradient(fill, "Accent")
         RegisterRGB(fill, "BackgroundColor3")
         RegisterThemeable(fill, { BackgroundColor3 = function(theme)
             return theme.IsRGB and fill.BackgroundColor3 or theme.Accent
@@ -4179,7 +4365,6 @@ local function CreateProgressBar(Tab, ...)
     local fill = New("Frame", track, { Size = UDim2.new(0, 0, 1, 0), BorderSizePixel = 0, ZIndex = 107 })
     AddCorner(fill, 99)
     AddGlass(fill, 90, 0.45)
-    AddAnimatedGradient(fill, "Accent")
     RegisterRGB(fill, "BackgroundColor3")
     RegisterThemeable(fill, { BackgroundColor3 = function(theme)
         return theme.IsRGB and fill.BackgroundColor3 or theme.Accent
@@ -4424,15 +4609,11 @@ local function CreateDropdownInternal(Tab, options, multi)
     end
     local function DisplayValue()
         if multi then
-            if #value == 0 then return Localize(options.Placeholder or "None selected") end
-            if #value <= 2 then
-                local shown = {}
-                for _, selected in ipairs(value) do table.insert(shown, Localize(selected)) end
-                return table.concat(shown, ", ")
-            end
-            return tostring(#value) .. " " .. Localize("selected")
+            if #value == 0 then return options.Placeholder or "None selected" end
+            if #value <= 2 then return table.concat(value, ", ") end
+            return tostring(#value) .. " selected"
         end
-        return value ~= nil and Localize(value) or Localize(options.Placeholder or "Select...")
+        return value ~= nil and tostring(value) or (options.Placeholder or "Select...")
     end
     local function UpdateVisual()
         valueLabel.Text = DisplayValue()
@@ -4449,7 +4630,7 @@ local function CreateDropdownInternal(Tab, options, multi)
             Tween(panel, 0.3, { Size = UDim2.new(1, -20, 0, panelHeight) })
             Tween(chevron, 0.25, { Rotation = 180 })
         else
-            Tween(frame, 0.26, { Size = UDim2.new(1, frame:GetAttribute("NovaWidthOffset") or -6, 0, (frame:GetAttribute("NovaNormalHeight") or 38) - (Tab.Window._effectiveCompact() and 4 or 0)) })
+            Tween(frame, 0.26, { Size = UDim2.new(1, frame:GetAttribute("NovaWidthOffset") or -6, 0, Tab.Window._effectiveCompact() and 38 or 42) })
             Tween(panel, 0.26, { Size = UDim2.new(1, -20, 0, 0) })
             Tween(chevron, 0.26, { Rotation = 0 })
             task.delay(0.27, function()
@@ -5079,7 +5260,7 @@ local function CreateColorPicker(Tab, ...)
             Tween(panel, 0.3, { Size = UDim2.new(1, -20, 0, 180) })
             Tween(chevron, 0.25, { Rotation = 180 })
         else
-            Tween(frame, 0.26, { Size = UDim2.new(1, frame:GetAttribute("NovaWidthOffset") or -6, 0, (frame:GetAttribute("NovaNormalHeight") or 38) - (Tab.Window._effectiveCompact() and 4 or 0)) })
+            Tween(frame, 0.26, { Size = UDim2.new(1, frame:GetAttribute("NovaWidthOffset") or -6, 0, Tab.Window._effectiveCompact() and 38 or 42) })
             Tween(panel, 0.26, { Size = UDim2.new(1, -20, 0, 0) })
             Tween(chevron, 0.25, { Rotation = 0 })
             task.delay(0.26, function()
@@ -5263,7 +5444,7 @@ local function CreateSettingsTab(Window, options)
         Callback = function() Library:SetAccent("Custom", Library.AccentOverride) end,
     })
     appearance:CreateSlider({
-        Name = "Window Opacity", Min = 55, Max = 100, Increment = 1, Suffix = "%",
+        Name = "Window Opacity", Min = 45, Max = 100, Increment = 1, Suffix = "%",
         Default = Library.Settings.Opacity, Flag = "__opacity",
         Callback = function(value)
             Library.Settings.Opacity = value
@@ -5336,58 +5517,6 @@ local function CreateSettingsTab(Window, options)
             Window.RefreshBackground()
             Library:SaveSettings()
         end,
-    })
-
-    local display = Tab:CreateSection("Display & Language")
-    display:CreateDropdown({
-        Name = "Language", Options = { "Indonesia", "English" },
-        Default = Library:GetLanguage(), Flag = "__language",
-        Callback = function(value) Library:SetLanguage(value) end,
-    })
-    display:CreateDropdown({
-        Name = "Display Mode",
-        Options = { "Auto", "Monitor", "Laptop", "Tablet", "Phone", "Phone Landscape", "Custom" },
-        Default = Library.Settings.DisplayMode, Flag = "__displayMode",
-        Callback = function(value) Window:SetDisplayPreset(value) end,
-    })
-    display:CreateSlider({
-        Name = "Window Width", Min = 320, Max = 1180, Increment = 10, Suffix = "px",
-        Default = Window.Width, Flag = "__windowWidth",
-        Callback = function(value)
-            Window.DisplayMode = "Custom"
-            Library.Settings.DisplayMode = "Custom"
-            Window:SetSize(value, Window.Height)
-        end,
-    })
-    display:CreateSlider({
-        Name = "Window Height", Min = 320, Max = 820, Increment = 10, Suffix = "px",
-        Default = Window.Height, Flag = "__windowHeight",
-        Callback = function(value)
-            Window.DisplayMode = "Custom"
-            Library.Settings.DisplayMode = "Custom"
-            Window:SetSize(Window.Width, value)
-        end,
-    })
-
-    local animation = Tab:CreateSection("Animation")
-    animation:CreateToggle({
-        Name = "Animated Gradient", Default = Library.Settings.GradientEnabled, Flag = "__gradientEnabled",
-        Callback = function(value) Library:SetGradientEnabled(value) end,
-    })
-    animation:CreateDropdown({
-        Name = "Animation Style", Options = Library:GetAnimationStyles(),
-        Default = Library.Settings.AnimationStyle, Flag = "__animationStyle",
-        Callback = function(value) Library:SetAnimationStyle(value) end,
-    })
-    animation:CreateDropdown({
-        Name = "Gradient Palette", Options = Library:GetGradientPalettes(),
-        Default = Library.Settings.GradientPalette, Flag = "__gradientPalette",
-        Callback = function(value) Library:SetGradientPalette(value) end,
-    })
-    animation:CreateSlider({
-        Name = "Animation Speed", Min = 25, Max = 300, Increment = 5, Suffix = "%",
-        Default = Library.Settings.AnimationSpeed, Flag = "__animationSpeed",
-        Callback = function(value) Library:SetAnimationSpeed(value) end,
     })
 
     local overlay = Tab:CreateSection("Overlay")
@@ -5556,10 +5685,6 @@ local function CreateSettingsTab(Window, options)
                         Material = "Solid", CornerScale = 100, GlassStrength = 90, Font = "SourceSans",
                         NotificationPosition = "BottomRight", Watermark = false,
                         KeybindList = false, BackgroundImage = "", BackgroundTransparency = 82,
-                        Language = Library.Settings.Language, DisplayMode = "Auto",
-                        WindowWidth = 880, WindowHeight = 620,
-                        GradientEnabled = true, AnimationStyle = "Flow",
-                        GradientPalette = "Accent", AnimationSpeed = 100,
                     }
                     Library.AccentName = "Theme Default"
                     Library.AccentOverride = nil
@@ -5569,10 +5694,8 @@ local function CreateSettingsTab(Window, options)
                     RefreshNotifyHolder()
                     Window:SetUIScale(100)
                     Window:SetCompactMode(false)
-                    Library:RefreshGradients()
-                    Window:SetDisplayPreset("Auto")
                     Window.RefreshBackground()
-                    Library:SetTheme("Mac Dark")
+                    Library:SetTheme("Nova Hybrid")
                     Library:Notify({ Title = "Settings", Content = "UI settings reset. Reopen Settings tab untuk sinkronisasi kontrol.", Type = "Success" })
                 end,
             })
@@ -5930,10 +6053,7 @@ function Library:Demo()
         Subtitle = "Synthesis UI",
         Theme = "Mac Dark",
         Material = "Solid",
-        Language = "Indonesia",
-        Display = "Auto",
-        AnimationStyle = "Flow",
-        GradientPalette = "Accent",
+        Size = Vector2.new(880, 620),
         ConfigFolder = "NovaUI",
         AutoSave = true,
         ToggleKey = Enum.KeyCode.RightShift,
@@ -5944,7 +6064,7 @@ function Library:Demo()
     local welcome = home:CreateSection({ Name = "Welcome", Column = "Full" })
     welcome:CreateParagraph({
         Title = "Nova UI v" .. Library.Version,
-        Content = "V3.1 fixed: UI tidak transparan lagi. Resize dari pojok/tepi, preset Monitor/HP, bahasa Indonesia/English, dan gradient beranimasi jalan ada di Pengaturan.",
+        Content = "Sintesis Luna, MacLib, drawing menu, uwuware, dan Sirius: sidebar + traffic lights, groupbox dua kolom, sub-option inline, SmartBar search, toast notification.",
     })
     welcome:CreateStatTiles({
         Tiles = {
@@ -6012,7 +6132,7 @@ function Library:Demo()
     Window:CreateSettingsTab()
     Library:Notify({
         Title = "Nova UI Loaded",
-        Content = "RightShift untuk toggle. Layar, bahasa, dan animasi gradient ada di Pengaturan.",
+        Content = "Tekan RightShift untuk toggle window. Tema referensi ada di Settings.",
         Type = "Success",
         Duration = 4,
     })
