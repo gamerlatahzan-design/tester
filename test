@@ -1,5 +1,5 @@
 --[[
-    Nova UI Library v2.0.0
+    Nova UI Library v3.0.0 (Synthesis)
     Single-file Roblox UI library.
 
     Quick start:
@@ -40,10 +40,10 @@ local Mouse = LocalPlayer:GetMouse()
 
 local Library = {
     Name = "Nova UI",
-    Version = "2.0.0",
+    Version = "3.0.0",
     Flags = {},
     Windows = {},
-    CurrentThemeName = "Nova Hybrid",
+    CurrentThemeName = "Mac Dark",
     AccentName = "Theme Default",
     AccentOverride = nil,
     Debug = false,
@@ -55,7 +55,7 @@ local Library = {
         Compact = false,
         CornerScale = 100,
         GlassStrength = 90,
-        Font = "Montserrat",
+        Font = "SourceSans",
         NotificationPosition = "BottomRight",
         Watermark = false,
         KeybindList = false,
@@ -158,6 +158,11 @@ local function Tween(object, duration, props, style, direction)
 end
 
 local Fonts = {
+    SourceSans = {
+        Regular = Enum.Font.SourceSans,
+        Medium = Enum.Font.SourceSans,
+        Bold = Enum.Font.SourceSansBold,
+    },
     Montserrat = {
         Regular = Enum.Font.Montserrat,
         Medium = Enum.Font.MontserratMedium,
@@ -186,7 +191,7 @@ local Fonts = {
 }
 
 local function Font(weight)
-    local family = Fonts[Library.Settings.Font] or Fonts.Montserrat
+    local family = Fonts[Library.Settings.Font] or Fonts.SourceSans
     return family[weight or "Regular"] or family.Regular
 end
 
@@ -361,6 +366,11 @@ local function MakeTheme(window, header, sidebar, content, element, hover, strok
 end
 
 local Themes = {
+    ["Mac Dark"] = MakeTheme(C(15,15,15), C(18,18,18), C(17,17,17), C(21,21,21), C(28,28,28), C(38,38,38), C(52,52,52), C(245,245,247), C(174,174,178), C(116,116,122), C(10,132,255), {Window=0.05,Header=0.05,Sidebar=0.05,Content=0.05,Element=0.05,Hover=0.02}),
+    ["Luna"] = MakeTheme(C(32,30,38), C(38,36,48), C(35,33,44), C(42,40,54), C(52,50,66), C(64,61,76), C(87,84,104), C(240,240,240), C(195,195,205), C(145,142,160), C(147,119,255), {Window=0.08,Header=0.05,Sidebar=0.05,Content=0.08,Element=0.05,Hover=0.02}),
+    ["Sirius"] = MakeTheme(C(18,20,24), C(24,27,34), C(21,24,30), C(28,32,40), C(36,41,52), C(46,52,66), C(70,78,96), C(235,235,235), C(170,178,190), C(120,128,142), C(0,170,127), {Window=0.06,Header=0.04,Sidebar=0.04,Content=0.06,Element=0.04,Hover=0.02}),
+    ["uwuware"] = MakeTheme(C(20,20,20), C(30,30,30), C(24,24,24), C(26,26,26), C(38,38,38), C(50,50,50), C(60,60,60), C(255,255,255), C(210,210,210), C(160,160,160), C(255,65,65), {Window=0,Header=0,Sidebar=0,Content=0,Element=0,Hover=0}),
+    ["Drawing"] = MakeTheme(C(25,25,25), C(30,30,30), C(28,28,28), C(32,32,32), C(40,40,40), C(48,48,48), C(58,58,58), C(255,255,255), C(200,200,200), C(140,140,140), C(113,93,133), {Window=0,Header=0,Sidebar=0,Content=0,Element=0,Hover=0}),
     ["Nova Hybrid"] = MakeTheme(C(11,14,23), C(18,24,39), C(15,20,34), C(21,27,45), C(27,35,56), C(36,46,74), C(58,70,102), C(248,250,255), C(178,188,214), C(126,138,168), C(56,225,255), {Window=0.14,Header=0.06,Sidebar=0.06,Content=0.10,Element=0.05,Hover=0.02}),
     ["Midnight Solid"] = MakeTheme(C(9,10,16), C(16,17,27), C(13,14,23), C(18,19,30), C(25,27,41), C(34,37,56), C(52,56,80), C(255,255,255), C(184,188,210), C(132,137,164), C(167,139,250), {Window=0.02,Header=0,Sidebar=0,Content=0.02,Element=0,Hover=0}),
     ["Frost Glass"] = MakeTheme(C(16,24,38), C(24,36,56), C(20,31,50), C(24,36,58), C(34,50,76), C(46,66,98), C(110,150,190), C(255,255,255), C(196,220,240), C(150,178,205), C(94,234,212), {Window=0.36,Header=0.26,Sidebar=0.30,Content=0.40,Element=0.32,Hover=0.20}),
@@ -393,7 +403,7 @@ local AccentPresets = {
 local AccentNames = { "Theme Default", "Cyan", "Violet", "Lime", "Amber", "Pink", "Blue", "Red", "Green", "Orange", "Teal", "White", "Gold", "Custom", "Rainbow" }
 
 local function EffectiveTheme()
-    local base = Themes[Library.CurrentThemeName] or Themes["Nova Hybrid"]
+    local base = Themes[Library.CurrentThemeName] or Themes["Mac Dark"]
     local theme = {}
     for key, value in pairs(base) do
         theme[key] = value
@@ -422,6 +432,10 @@ local function EffectiveTheme()
         theme.ContentTransparency = 0.03
         theme.ElementTransparency = 0
         theme.ElementHoverTransparency = 0
+    elseif material == "Acrylic" then
+        theme.WindowTransparency = clamp(math.max(theme.WindowTransparency, 0.08), 0, 0.30)
+        theme.SidebarTransparency = clamp(math.max(theme.SidebarTransparency, 0.06), 0, 0.30)
+        theme.ContentTransparency = clamp(math.max(theme.ContentTransparency, 0.06), 0, 0.30)
     elseif material == "Ghost" then
         theme.WindowTransparency = clamp(theme.WindowTransparency + 0.24, 0, 0.62)
         theme.HeaderTransparency = clamp(theme.HeaderTransparency + 0.18, 0, 0.55)
@@ -582,7 +596,7 @@ local function ApplyGlassSettings()
     end
 end
 
-local MaterialNames = { "Solid", "Matte", "Glass", "Ghost" }
+local MaterialNames = { "Solid", "Matte", "Acrylic", "Glass", "Ghost" }
 function Library:GetMaterials()
     local out = {}
     for _, name in ipairs(MaterialNames) do
@@ -1763,6 +1777,23 @@ local function MakeController(tab, item, options, getValue, setValue)
         item.Instance:Destroy()
         tab.Window:ApplyElementFilter()
     end
+    local function AddSubOption(method, subOptions, suffix)
+        subOptions = subOptions or {}
+        if type(subOptions) == "string" then subOptions = { Name = subOptions } end
+        if not subOptions.Name then subOptions.Name = controller.Name .. suffix end
+        tab._pendingSection = item.Section
+        local result = tab[method](tab, subOptions)
+        tab._pendingSection = nil
+        return result
+    end
+    function controller:AddColorPicker(subOptions) return AddSubOption("CreateColorPicker", subOptions, " Color") end
+    function controller:AddColourPicker(subOptions) return AddSubOption("CreateColorPicker", subOptions, " Color") end
+    function controller:AddKeybind(subOptions) return AddSubOption("CreateKeybind", subOptions, " Key") end
+    function controller:AddBind(subOptions) return AddSubOption("CreateKeybind", subOptions, " Key") end
+    function controller:AddSlider(subOptions) return AddSubOption("CreateSlider", subOptions, " Value") end
+    function controller:AddDropdown(subOptions) return AddSubOption("CreateDropdown", subOptions, " Mode") end
+    controller.ColorPicker = controller.AddColorPicker
+    controller.Keybind = controller.AddKeybind
     if options.Flag then Library.Flags[options.Flag] = controller end
     if options.Tooltip then
         item.Instance.MouseEnter:Connect(function() ShowTooltip(options.Tooltip) end)
@@ -1811,10 +1842,11 @@ function Library:CreateWindow(options)
     local gui = GetMainGui()
     local theme = EffectiveTheme()
     local viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
-    local requestedSize = options.Size or Vector2.new(680, 470)
-    local windowWidth = clamp(math.min(requestedSize.X, viewport.X - 20), 360, 920)
-    local windowHeight = clamp(math.min(requestedSize.Y, viewport.Y - 20), 320, 720)
+    local requestedSize = options.Size or Vector2.new(880, 620)
+    local windowWidth = clamp(math.min(requestedSize.X, viewport.X - 20), 360, 1040)
+    local windowHeight = clamp(math.min(requestedSize.Y, viewport.Y - 20), 320, 760)
     local layout = options.Layout or "Side"
+    local sidebarWidth = layout == "Top" and 0 or (windowWidth < 640 and 176 or 232)
     local searchWidth = windowWidth >= 620 and 190 or (windowWidth >= 500 and 150 or 116)
     local titleWidth = math.max(64, windowWidth - searchWidth - 180)
 
@@ -1822,7 +1854,7 @@ function Library:CreateWindow(options)
         Name = options.Name or "Nova UI", Tabs = {}, CurrentTab = nil,
         SearchQuery = "", ActiveOnly = false, Minimized = false,
         Width = windowWidth, Height = windowHeight, Layout = layout,
-        _tabOrder = 0, _firstTab = false,
+        _tabOrder = 0, _firstTab = false, SidebarWidth = sidebarWidth,
     }
     table.insert(Library.Windows, Window)
     local function EffectiveCompact()
@@ -1838,10 +1870,10 @@ function Library:CreateWindow(options)
         BackgroundTransparency = theme.WindowTransparency,
         BorderSizePixel = 0, ClipsDescendants = true, Visible = false, ZIndex = 100,
     })
-    AddCorner(mainFrame, 18)
+    AddCorner(mainFrame, 12)
     AddGlass(mainFrame, 122, 0.92, true)
     RegisterThemeable(mainFrame, { BackgroundColor3 = "WindowBg", BackgroundTransparency = "WindowTransparency" })
-    local mainStroke = AddStroke(mainFrame, 1.2, 0.28)
+    local mainStroke = AddStroke(mainFrame, 1, 0.35)
     RegisterRGB(mainStroke, "Color")
     RegisterThemeable(mainStroke, { Color = function(current)
         return current.IsRGB and mainStroke.Color or current.ElementStroke
@@ -1857,7 +1889,7 @@ function Library:CreateWindow(options)
         ImageTransparency = Library.Settings.BackgroundTransparency / 100,
         ScaleType = Enum.ScaleType.Crop, ZIndex = 101,
     })
-    AddCorner(backgroundImage, 18)
+    AddCorner(backgroundImage, 12)
     function Window.RefreshBackground()
         local image = Library.Settings.BackgroundImage or ""
         if image ~= "" and not image:find("^rbx") then
@@ -1870,43 +1902,44 @@ function Library:CreateWindow(options)
     Window.RefreshBackground()
 
     local header = New("Frame", mainFrame, {
-        Name = "Header", Size = UDim2.new(1, -20, 0, 58),
-        Position = UDim2.new(0, 10, 0, 10),
+        Name = "Header",
+        Size = layout == "Top" and UDim2.new(1, -20, 0, 58) or UDim2.new(1, -sidebarWidth, 0, 52),
+        Position = layout == "Top" and UDim2.new(0, 10, 0, 10) or UDim2.new(0, sidebarWidth, 0, 0),
         BackgroundColor3 = theme.HeaderBg,
-        BackgroundTransparency = theme.HeaderTransparency,
+        BackgroundTransparency = layout == "Top" and theme.HeaderTransparency or 1,
         BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 102,
     })
-    AddCorner(header, 14)
+    AddCorner(header, layout == "Top" and 14 or 0)
     AddGlass(header, 112, 0.92)
-    RegisterThemeable(header, { BackgroundColor3 = "HeaderBg", BackgroundTransparency = "HeaderTransparency" })
-    local headerStroke = AddStroke(header, 1, 0.42)
+    if layout == "Top" then RegisterThemeable(header, { BackgroundColor3 = "HeaderBg", BackgroundTransparency = "HeaderTransparency" }) end
+    local headerStroke = AddStroke(header, 1, layout == "Top" and 0.42 or 1)
     RegisterThemeable(headerStroke, { Color = "ElementStroke" })
 
     local logo = New("ImageLabel", header, {
-        Size = UDim2.new(0, 38, 0, 38), Position = UDim2.new(0, 10, 0.5, -19),
+        Size = UDim2.new(0, 28, 0, 28), Position = UDim2.new(0, 16, 0.5, -14),
         BackgroundColor3 = theme.ElementBg,
         BackgroundTransparency = theme.ElementTransparency,
         BorderSizePixel = 0,
         Image = options.Icon or "rbxthumb://type=Asset&id=10734887784&w=150&h=150",
         ZIndex = 103,
     })
-    AddCorner(logo, 12)
+    AddCorner(logo, 7)
     AddGlass(logo, 120, 0.6)
     RegisterThemeable(logo, { BackgroundColor3 = "ElementBg", BackgroundTransparency = "ElementTransparency" })
 
-    local titleLabel = ElementLabel(header, Window.Name, UDim2.new(0, titleWidth, 0, 22), UDim2.new(0, 58, 0, 8), "Bold", windowWidth < 500 and 13 or 17, "TextPrimary")
+    local titleLabel = ElementLabel(header, Window.Name, UDim2.new(0, titleWidth, 0, 22), UDim2.new(0, 54, 0, 7), "Bold", windowWidth < 500 and 13 or 15, "TextPrimary")
     titleLabel.ZIndex = 103
-    local subtitleLabel = ElementLabel(header, options.Subtitle or "Nova UI Library", UDim2.new(0, titleWidth, 0, 14), UDim2.new(0, 58, 0, 31), "Medium", 10, "TextSecondary")
+    local subtitleLabel = ElementLabel(header, options.Subtitle or "Nova UI Library", UDim2.new(0, titleWidth, 0, 14), UDim2.new(0, 54, 0, 28), "Medium", 10, "TextSecondary")
     subtitleLabel.ZIndex = 103
 
     local searchBox = New("TextBox", header, {
-        Name = "Search", Size = UDim2.new(0, searchWidth, 0, 34),
-        Position = UDim2.new(1, -(searchWidth + 88), 0.5, -17),
-        Text = "", PlaceholderText = "Search this tab...", TextSize = 11,
+        Name = "Search", Size = UDim2.new(0, searchWidth, 0, 30),
+        Position = UDim2.new(1, -(searchWidth + 16), 0.5, -15),
+        Text = "", PlaceholderText = "Search features...", TextSize = 11,
         TextXAlignment = Enum.TextXAlignment.Left, ClearTextOnFocus = false,
         BorderSizePixel = 0, ZIndex = 104,
     })
-    AddCorner(searchBox, 11)
+    AddCorner(searchBox, 7)
     AddGlass(searchBox, 112, 0.92)
     RegisterFont(searchBox, "Medium")
     RegisterThemeable(searchBox, {
@@ -1932,7 +1965,7 @@ function Library:CreateWindow(options)
     Window.SearchBox = searchBox
 
     local accentLine = New("Frame", mainFrame, {
-        Size = UDim2.new(1, -40, 0, 2), Position = UDim2.new(0, 20, 0, 71),
+        Size = UDim2.new(1, -(sidebarWidth + 32), 0, 1), Position = UDim2.new(0, sidebarWidth + 16, 0, 51),
         BorderSizePixel = 0, ZIndex = 102,
     })
     AddCorner(accentLine, 99)
@@ -1943,26 +1976,39 @@ function Library:CreateWindow(options)
 
     local sidebar = New("Frame", mainFrame, {
         Name = "Sidebar",
-        Size = layout == "Top" and UDim2.new(1, -20, 0, 46) or UDim2.new(0, 184, 1, -88),
-        Position = UDim2.new(0, 10, 0, 78),
+        Size = layout == "Top" and UDim2.new(1, -20, 0, 46) or UDim2.new(0, sidebarWidth, 1, 0),
+        Position = layout == "Top" and UDim2.new(0, 10, 0, 78) or UDim2.new(0, 0, 0, 0),
         BackgroundColor3 = theme.SidebarBg,
         BackgroundTransparency = theme.SidebarTransparency,
         BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 102,
     })
-    AddCorner(sidebar, 14)
+    AddCorner(sidebar, layout == "Top" and 14 or 0)
     AddGlass(sidebar, 125, 0.94)
     RegisterThemeable(sidebar, { BackgroundColor3 = "SidebarBg", BackgroundTransparency = "SidebarTransparency" })
-    local sidebarStroke = AddStroke(sidebar, 1, 0.45)
+    local sidebarStroke = AddStroke(sidebar, 1, layout == "Top" and 0.45 or 1)
     RegisterThemeable(sidebarStroke, { Color = "ElementStroke" })
     Window._sidebar = sidebar
+    if layout ~= "Top" then
+        local sidebarDivider = New("Frame", sidebar, {
+            Size = UDim2.new(0, 1, 1, 0), Position = UDim2.new(1, -1, 0, 0),
+            BorderSizePixel = 0, ZIndex = 103,
+        })
+        RegisterThemeable(sidebarDivider, {
+            BackgroundColor3 = "ElementStroke",
+            BackgroundTransparency = function() return 0.55 end,
+        })
+        local menuLabel = ElementLabel(sidebar, "MENU",
+            UDim2.new(1, -32, 0, 14), UDim2.new(0, 16, 0, 44), "Bold", 9, "TextDark")
+        menuLabel.ZIndex = 104
+    end
 
     local profileLabel = nil
     if layout ~= "Top" then
         local userCard = New("Frame", sidebar, {
-            Size = UDim2.new(1, -16, 0, 46), Position = UDim2.new(0, 8, 0, 8),
+            Size = UDim2.new(1, -16, 0, 46), Position = UDim2.new(0, 8, 1, -54),
             BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 103,
         })
-        AddCorner(userCard, 13)
+        AddCorner(userCard, 8)
         AddGlass(userCard, 118, 0.94)
         RegisterThemeable(userCard, { BackgroundColor3 = "ElementBg", BackgroundTransparency = "ElementTransparency" })
         local userStroke = AddStroke(userCard, 1, 0.5)
@@ -1983,14 +2029,14 @@ function Library:CreateWindow(options)
 
     local tabContainer = New("ScrollingFrame", sidebar, {
         Name = "Tabs",
-        Size = layout == "Top" and UDim2.new(1, -16, 1, -16) or UDim2.new(1, -16, 1, -70),
-        Position = layout == "Top" and UDim2.new(0, 8, 0, 8) or UDim2.new(0, 8, 0, 62),
+        Size = layout == "Top" and UDim2.new(1, -16, 1, -16) or UDim2.new(1, -16, 1, -126),
+        Position = layout == "Top" and UDim2.new(0, 8, 0, 8) or UDim2.new(0, 8, 0, 64),
         BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0,
         ScrollingDirection = layout == "Top" and Enum.ScrollingDirection.X or Enum.ScrollingDirection.Y,
         CanvasSize = UDim2.new(0, 0, 0, 0), ZIndex = 103,
     })
     local tabLayout = New("UIListLayout", tabContainer, {
-        Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder,
         FillDirection = layout == "Top" and Enum.FillDirection.Horizontal or Enum.FillDirection.Vertical,
     })
     tabLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
@@ -2003,30 +2049,30 @@ function Library:CreateWindow(options)
 
     local contentArea = New("Frame", mainFrame, {
         Name = "Content",
-        Size = layout == "Top" and UDim2.new(1, -20, 1, -142) or UDim2.new(1, -214, 1, -88),
-        Position = layout == "Top" and UDim2.new(0, 10, 0, 132) or UDim2.new(0, 204, 0, 78),
+        Size = layout == "Top" and UDim2.new(1, -20, 1, -142) or UDim2.new(1, -sidebarWidth, 1, -52),
+        Position = layout == "Top" and UDim2.new(0, 10, 0, 132) or UDim2.new(0, sidebarWidth, 0, 52),
         BackgroundColor3 = theme.ContentBg,
         BackgroundTransparency = theme.ContentTransparency,
         BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 102,
     })
-    AddCorner(contentArea, 14)
+    AddCorner(contentArea, layout == "Top" and 14 or 0)
     AddGlass(contentArea, 130, 0.95)
     RegisterThemeable(contentArea, { BackgroundColor3 = "ContentBg", BackgroundTransparency = "ContentTransparency" })
-    local contentStroke = AddStroke(contentArea, 1, 0.45)
+    local contentStroke = AddStroke(contentArea, 1, layout == "Top" and 0.45 or 1)
     RegisterThemeable(contentStroke, { Color = "ElementStroke" })
     Window._contentArea = contentArea
 
-    local contentTitle = ElementLabel(contentArea, Window.Name, UDim2.new(1, -150, 0, 20), UDim2.new(0, 14, 0, 8), "Bold", 14, "TextPrimary")
+    local contentTitle = ElementLabel(contentArea, Window.Name, UDim2.new(1, -150, 0, 20), UDim2.new(0, 16, 0, 9), "Bold", 15, "TextPrimary")
     contentTitle.ZIndex = 104
-    local contentMeta = ElementLabel(contentArea, "0 features", UDim2.new(1, -150, 0, 13), UDim2.new(0, 14, 0, 29), "Medium", 9, "TextSecondary")
+    local contentMeta = ElementLabel(contentArea, "0 features", UDim2.new(1, -150, 0, 13), UDim2.new(0, 16, 0, 30), "Medium", 10, "TextSecondary")
     contentMeta.ZIndex = 104
 
     local activeChip = New("TextButton", contentArea, {
-        Size = UDim2.new(0, 96, 0, 28), Position = UDim2.new(1, -110, 0, 10),
+        Size = UDim2.new(0, 92, 0, 26), Position = UDim2.new(1, -108, 0, 11),
         Text = "Active Only", TextSize = 10, AutoButtonColor = false,
         BorderSizePixel = 0, ZIndex = 104,
     })
-    AddCorner(activeChip, 99)
+    AddCorner(activeChip, 7)
     AddGlass(activeChip, 112, 0.92)
     RegisterFont(activeChip, "Bold")
     local chipStroke = AddStroke(activeChip, 1, 0.4)
@@ -2060,7 +2106,7 @@ function Library:CreateWindow(options)
     end)
 
     local divider = New("Frame", contentArea, {
-        Size = UDim2.new(1, -28, 0, 1), Position = UDim2.new(0, 14, 0, 47),
+        Size = UDim2.new(1, -32, 0, 1), Position = UDim2.new(0, 16, 0, 48),
         BorderSizePixel = 0, ZIndex = 104,
     })
     RegisterThemeable(divider, {
@@ -2117,6 +2163,15 @@ function Library:CreateWindow(options)
                 end
             end
         end
+        for _, row in ipairs(tab._rows or {}) do
+            local anyVisible = false
+            for _, section in ipairs(tab._sections or {}) do
+                if section.Row == row and section.Card and section.Card.Visible then
+                    anyVisible = true
+                end
+            end
+            row.Frame.Visible = anyVisible
+        end
         contentTitle.Text = tabData.Name
         local meta = tostring(visible) .. " / " .. tostring(total) .. " features"
         if query ~= "" then meta = meta .. "  •  search" end
@@ -2137,18 +2192,23 @@ function Library:CreateWindow(options)
         Library.Settings.Compact = state == true
         local effective = EffectiveCompact()
         if layout ~= "Top" then
-            local sidebarWidth = effective and 152 or 184
-            Tween(sidebar, 0.3, { Size = UDim2.new(0, sidebarWidth, 1, -88) })
+            local compactSidebar = effective and 196 or sidebarWidth
+            Window.SidebarWidth = compactSidebar
+            Tween(sidebar, 0.3, { Size = UDim2.new(0, compactSidebar, 1, 0) })
+            Tween(header, 0.3, {
+                Size = UDim2.new(1, -compactSidebar, 0, 52),
+                Position = UDim2.new(0, compactSidebar, 0, 0),
+            })
             Tween(contentArea, 0.3, {
-                Size = UDim2.new(1, -(sidebarWidth + 30), 1, -88),
-                Position = UDim2.new(0, sidebarWidth + 20, 0, 78),
+                Size = UDim2.new(1, -compactSidebar, 1, -52),
+                Position = UDim2.new(0, compactSidebar, 0, 52),
             })
         end
         for _, tabData in ipairs(Window.Tabs) do
             if layout == "Top" then
                 tabData.Button.Size = UDim2.new(0, effective and 104 or 122, 1, 0)
             else
-                tabData.Button.Size = UDim2.new(1, 0, 0, effective and 32 or 36)
+                tabData.Button.Size = UDim2.new(1, 0, 0, effective and 30 or 34)
             end
             if tabData.Tab and tabData.Tab._layout then
                 tabData.Tab._layout.Padding = UDim.new(0, effective and 8 or 10)
@@ -2182,6 +2242,8 @@ function Library:CreateWindow(options)
     })
     AddCorner(closeBtn, 99)
     RegisterThemeable(closeBtn, { ImageColor3 = "TextSecondary", BackgroundColor3 = "ElementBg", BackgroundTransparency = "ElementTransparency" })
+    minimizeBtn.Visible = layout == "Top"
+    closeBtn.Visible = layout == "Top"
     local minimizeScale, closeScale = AddScale(minimizeBtn), AddScale(closeBtn)
     AddHover(minimizeBtn, minimizeScale, 1.1)
     AddHover(closeBtn, closeScale, 1.1)
@@ -2197,7 +2259,7 @@ function Library:CreateWindow(options)
         Image = options.Icon or "rbxthumb://type=Asset&id=10734887784&w=150&h=150",
         AutoButtonColor = false, Visible = false, ClipsDescendants = true, ZIndex = 120,
     })
-    AddCorner(floating, 18)
+    AddCorner(floating, 14)
     AddGlass(floating, 120, 0.9)
     RegisterThemeable(floating, { BackgroundColor3 = "HeaderBg", BackgroundTransparency = "HeaderTransparency" })
     local floatingStroke = AddStroke(floating, 1.4, 0.2)
@@ -2240,8 +2302,8 @@ function Library:CreateWindow(options)
     Connect(UserInputService.InputChanged, function(input)
         if resizing and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
             local delta = input.Position - resizeStart
-            Window.Width = clamp(resizeSize.X + delta.X, 360, 920)
-            Window.Height = clamp(resizeSize.Y + delta.Y, 320, 720)
+            Window.Width = clamp(resizeSize.X + delta.X, 360, 1040)
+            Window.Height = clamp(resizeSize.Y + delta.Y, 320, 760)
             if not Window.Minimized then
                 mainFrame.Size = UDim2.new(0, Window.Width, 0, Window.Height)
             end
@@ -2259,7 +2321,7 @@ function Library:CreateWindow(options)
         local token = Window._openToken
         floating.Visible = false
         local home = mainFrame.Position
-        mainFrame.Size = UDim2.new(0, Window.Width, 0, Window.Minimized and 78 or Window.Height)
+        mainFrame.Size = UDim2.new(0, Window.Width, 0, Window.Minimized and 52 or Window.Height)
         mainFrame.Position = UDim2.new(home.X.Scale, home.X.Offset, home.Y.Scale, home.Y.Offset + 16)
         mainFrame.Visible = true
         mainScale.Scale = 0.97 * (Library.Settings.Scale / 100)
@@ -2299,7 +2361,7 @@ function Library:CreateWindow(options)
     minimizeBtn.MouseButton1Click:Connect(function()
         Window.Minimized = not Window.Minimized
         Tween(minimizeBtn, 0.3, { Rotation = Window.Minimized and 180 or 0 })
-        Tween(mainFrame, 0.34, { Size = UDim2.new(0, Window.Width, 0, Window.Minimized and 78 or Window.Height) })
+        Tween(mainFrame, 0.34, { Size = UDim2.new(0, Window.Width, 0, Window.Minimized and 52 or Window.Height) })
     end)
     closeBtn.MouseButton1Click:Connect(function() Window:Close() end)
     floating.MouseButton1Click:Connect(function()
@@ -2310,6 +2372,48 @@ function Library:CreateWindow(options)
         Window:Open()
     end)
     EnableDrag(header, mainFrame)
+    if layout ~= "Top" then
+        EnableDrag(sidebar, mainFrame)
+        local maximized = false
+        local restoreSize = Vector2.new(Window.Width, Window.Height)
+        local restorePos = mainFrame.Position
+        local function TrafficLight(x, color, action)
+            local btn = New("TextButton", sidebar, {
+                Size = UDim2.new(0, 12, 0, 12), Position = UDim2.new(0, x, 0, 16),
+                BackgroundColor3 = color, BorderSizePixel = 0,
+                Text = "", AutoButtonColor = false, ZIndex = 106,
+            })
+            AddCorner(btn, 99)
+            AddHover(btn)
+            btn.MouseButton1Click:Connect(action)
+            return btn
+        end
+        TrafficLight(16, C(250, 93, 86), function() Window:Close() end)
+        TrafficLight(36, C(252, 190, 57), function()
+            Window.Minimized = not Window.Minimized
+            Tween(mainFrame, 0.34, { Size = UDim2.new(0, Window.Width, 0, Window.Minimized and 52 or Window.Height) })
+        end)
+        TrafficLight(56, C(88, 204, 108), function()
+            maximized = not maximized
+            if maximized then
+                restoreSize = Vector2.new(Window.Width, Window.Height)
+                restorePos = mainFrame.Position
+                local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
+                Window.Width = math.min(vp.X - 32, 1180)
+                Window.Height = math.min(vp.Y - 32, 820)
+                Tween(mainFrame, 0.34, {
+                    Size = UDim2.new(0, Window.Width, 0, Window.Height),
+                    Position = UDim2.new(0.5, -Window.Width / 2, 0.5, -Window.Height / 2),
+                })
+            else
+                Window.Width, Window.Height = restoreSize.X, restoreSize.Y
+                Tween(mainFrame, 0.34, {
+                    Size = UDim2.new(0, Window.Width, 0, Window.Height),
+                    Position = restorePos,
+                })
+            end
+        end)
+    end
     if options.ToggleKey then
         Connect(UserInputService.InputBegan, function(input, gameProcessed)
             if gameProcessed or UserInputService:GetFocusedTextBox() then return end
@@ -2322,20 +2426,23 @@ function Library:CreateWindow(options)
         for _, tabData in ipairs(Window.Tabs) do
             local selected = Window.CurrentTab == tabData
             if selected then
-                Tween(tabData.Button, 0.25, {
-                    BackgroundColor3 = current.IsRGB and tabData.Button.BackgroundColor3 or current.Accent,
+                Tween(tabData.Button, 0.22, {
+                    BackgroundColor3 = current.ElementHoverBg,
+                    BackgroundTransparency = current.ElementHoverTransparency,
+                })
+                Tween(tabData.Label, 0.22, { TextColor3 = current.TextPrimary })
+                Tween(tabData.Indicator, 0.22, {
+                    BackgroundColor3 = current.IsRGB and tabData.Indicator.BackgroundColor3 or current.Accent,
                     BackgroundTransparency = 0,
                 })
-                if current.IsRGB then RegisterRGB(tabData.Button, "BackgroundColor3") end
-                Tween(tabData.Label, 0.25, { TextColor3 = C(255, 255, 255) })
-                Tween(tabData.Indicator, 0.25, { BackgroundTransparency = 0 })
-                if tabData.IconLabel then Tween(tabData.IconLabel, 0.25, { TextColor3 = C(255, 255, 255) }) end
-                if tabData.IconImage then Tween(tabData.IconImage, 0.25, { ImageColor3 = C(255, 255, 255) }) end
+                if current.IsRGB then RegisterRGB(tabData.Indicator, "BackgroundColor3") end
+                if tabData.IconLabel then Tween(tabData.IconLabel, 0.22, { TextColor3 = current.Accent }) end
+                if tabData.IconImage then Tween(tabData.IconImage, 0.22, { ImageColor3 = current.TextPrimary }) end
             else
-                UnregisterRGB(tabData.Button, "BackgroundColor3")
-                Tween(tabData.Button, 0.25, {
+                UnregisterRGB(tabData.Indicator, "BackgroundColor3")
+                Tween(tabData.Button, 0.22, {
                     BackgroundColor3 = current.ElementBg,
-                    BackgroundTransparency = current.ElementTransparency,
+                    BackgroundTransparency = 1,
                 })
                 Tween(tabData.Label, 0.25, { TextColor3 = current.TextSecondary })
                 Tween(tabData.Indicator, 0.25, { BackgroundTransparency = 1 })
@@ -2377,6 +2484,24 @@ function Library:CreateWindow(options)
         Window:ApplyElementFilter()
     end
 
+    function Window:TabGroup(name)
+        if type(name) == "table" then name = name.Name or name.Title or "Group" end
+        Window._tabOrder = Window._tabOrder + 1
+        local groupLabel = ElementLabel(tabContainer, string.upper(tostring(name or "Group")),
+            UDim2.new(1, -16, 0, 20), UDim2.new(0, 0, 0, 0), "Bold", 9, "TextDark")
+        groupLabel.LayoutOrder = Window._tabOrder
+        groupLabel.ZIndex = 104
+        local group = { Name = tostring(name or "Group"), Window = Window }
+        function group:Tab(tabName, icon)
+            return Window:CreateTab(tabName, icon)
+        end
+        group.CreateTab = group.Tab
+        group.AddTab = group.Tab
+        return group
+    end
+    Window.CreateTabGroup = Window.TabGroup
+    Window.AddTabGroup = Window.TabGroup
+
     function Window:CreateTab(name, icon)
         if type(name) == "table" then
             icon = name.Icon
@@ -2385,7 +2510,7 @@ function Library:CreateWindow(options)
         Window._tabOrder = Window._tabOrder + 1
         local Tab = {
             Name = tostring(name or "Tab"), Window = Window,
-            _elements = {}, _sections = {}, _order = 0, _pendingSection = nil,
+            _elements = {}, _sections = {}, _order = 0, _pendingSection = nil, _rows = {}, _lastRow = nil,
         }
         local tabContent = New("ScrollingFrame", contentArea, {
             Name = Tab.Name, Size = UDim2.new(1, -16, 1, -62),
@@ -2396,7 +2521,7 @@ function Library:CreateWindow(options)
         })
         RegisterThemeable(tabContent, { ScrollBarImageColor3 = "ElementStroke" })
         local contentLayout = New("UIListLayout", tabContent, {
-            Padding = UDim.new(0, EffectiveCompact() and 8 or 10),
+            Padding = UDim.new(0, EffectiveCompact() and 8 or 12),
             SortOrder = Enum.SortOrder.LayoutOrder,
         })
         Tab.Frame = tabContent
@@ -2407,16 +2532,16 @@ function Library:CreateWindow(options)
 
         local tabButton = New("TextButton", tabContainer, {
             Size = layout == "Top" and UDim2.new(0, EffectiveCompact() and 104 or 122, 1, 0)
-                or UDim2.new(1, 0, 0, EffectiveCompact() and 32 or 36),
+                or UDim2.new(1, 0, 0, EffectiveCompact() and 30 or 34),
             Text = "", AutoButtonColor = false, BorderSizePixel = 0,
             LayoutOrder = Window._tabOrder, ClipsDescendants = true, ZIndex = 104,
         })
-        AddCorner(tabButton, 10)
+        AddCorner(tabButton, 7)
         AddGlass(tabButton, 118, 0.94)
-        local tabStroke = AddStroke(tabButton, 1, 0.55)
+        local tabStroke = AddStroke(tabButton, 1, 1)
         RegisterThemeable(tabStroke, { Color = "ElementStroke" })
         local indicator = New("Frame", tabButton, {
-            Size = UDim2.new(0, 4, 1, -14), Position = UDim2.new(0, 0, 0.5, 0),
+            Size = UDim2.new(0, 3, 0, 16), Position = UDim2.new(0, 0, 0.5, 0),
             AnchorPoint = Vector2.new(0, 0.5), BackgroundColor3 = C(255, 255, 255),
             BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 105,
         })
@@ -2430,14 +2555,22 @@ function Library:CreateWindow(options)
                 Image = tostring(icon), ZIndex = 105,
             })
         elseif hasIcon then
-            iconLabel = ElementLabel(tabButton, string.upper(string.sub(tostring(icon), 1, 1)),
-                UDim2.new(0, 18, 0, 18), UDim2.new(0, 10, 0.5, -9), "Bold", 10, "TextSecondary")
+            local glyphs = {
+                home = "⌂", settings = "⚙", eye = "◎", visual = "◎", visuals = "◎",
+                combat = "✛", aim = "✛", player = "♟", players = "♟", universal = "◐",
+                globe = "◐", world = "◐", script = "≡", scripts = "≡", music = "♪",
+                search = "⌕", star = "★", heart = "♥", bolt = "⚡", zap = "⚡",
+                shield = "⛨", box = "▣", folder = "▤", user = "♟", config = "⚙",
+                misc = "☰", main = "⌂", info = "ⓘ", warning = "⚠",
+            }
+            iconLabel = ElementLabel(tabButton, glyphs[string.lower(tostring(icon))] or string.upper(string.sub(tostring(icon), 1, 1)),
+                UDim2.new(0, 18, 0, 18), UDim2.new(0, 10, 0.5, -9), "Bold", 13, "TextSecondary")
             iconLabel.TextXAlignment = Enum.TextXAlignment.Center
             iconLabel.ZIndex = 105
         end
         local tabLabel = ElementLabel(tabButton, Tab.Name,
             UDim2.new(1, hasIcon and -40 or -24, 1, 0),
-            UDim2.new(0, hasIcon and 34 or 16, 0, 0), "Bold", 11, "TextSecondary")
+            UDim2.new(0, hasIcon and 34 or 14, 0, 0), "Bold", 12, "TextSecondary")
         tabLabel.ZIndex = 105
         local tabScale = AddScale(tabButton)
         AddHover(tabButton, tabScale, 1.025)
@@ -2484,10 +2617,10 @@ function Library:CreateWindow(options)
             element:SetAttribute("NovaActive", false)
             element:SetAttribute("NovaNormalHeight", normalHeight)
             element:SetAttribute("NovaWidthOffset", widthOffset)
-            AddCorner(element, 12)
+            AddCorner(element, 8)
             AddGlass(element, 118, 0.94)
             RegisterThemeable(element, { BackgroundColor3 = "ElementBg", BackgroundTransparency = "ElementTransparency" })
-            local stroke = AddStroke(element, 1, 0.55)
+            local stroke = AddStroke(element, 1, 0.72)
             RegisterThemeable(stroke, { Color = "ElementStroke" })
             local item = {
                 Instance = element,
@@ -2516,7 +2649,7 @@ function Library:CreateWindow(options)
                     BackgroundColor3 = current.ElementHoverBg,
                     BackgroundTransparency = current.ElementHoverTransparency,
                 })
-                Tween(stroke, 0.18, { Transparency = 0.3 })
+                Tween(stroke, 0.18, { Transparency = 0.45 })
             end)
             element.MouseLeave:Connect(function()
                 local current = EffectiveTheme()
@@ -2524,7 +2657,7 @@ function Library:CreateWindow(options)
                     BackgroundColor3 = current.ElementBg,
                     BackgroundTransparency = element:GetAttribute("NovaDisabled") and 0.55 or current.ElementTransparency,
                 })
-                Tween(stroke, 0.22, { Transparency = 0.55 })
+                Tween(stroke, 0.22, { Transparency = 0.72 })
                 HideTooltip()
             end)
         end
@@ -2543,28 +2676,60 @@ function Library:CreateWindow(options)
             }
             table.insert(Tab._sections, section)
 
-            local card = New("Frame", tabContent, {
+            local column = sectionOptions.Column or sectionOptions.Side or "Auto"
+            if Window.Width < 700 then column = "Full" end
+            local row, side
+            local function NewRow()
+                local frame = New("Frame", tabContent, {
+                    Name = "SectionRow", Size = UDim2.new(1, -6, 0, 0),
+                    AutomaticSize = Enum.AutomaticSize.Y,
+                    LayoutOrder = Tab:_NextOrder(), BackgroundTransparency = 1,
+                    BorderSizePixel = 0, ClipsDescendants = false, ZIndex = 103,
+                })
+                local record = { Frame = frame, Left = nil, Right = nil, Full = nil }
+                table.insert(Tab._rows, record)
+                Tab._lastRow = record
+                return record
+            end
+            if column == "Full" then
+                row, side = NewRow(), "Full"
+            elseif column == "Right" and Tab._lastRow and not Tab._lastRow.Right and not Tab._lastRow.Full then
+                row, side = Tab._lastRow, "Right"
+            elseif column == "Left" then
+                row, side = NewRow(), "Left"
+            elseif Tab._lastRow and Tab._lastRow.Left and not Tab._lastRow.Right and not Tab._lastRow.Full then
+                row, side = Tab._lastRow, "Right"
+            else
+                row, side = NewRow(), "Left"
+            end
+            row[side] = section
+            section.Row = row
+            section.Column = side
+
+            local card = New("Frame", row.Frame, {
                 Name = "Section_" .. section.Name,
-                Size = UDim2.new(1, -6, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
-                LayoutOrder = Tab:_NextOrder(), ClipsDescendants = true,
+                Size = side == "Full" and UDim2.new(1, 0, 0, 0) or UDim2.new(0.5, -6, 0, 0),
+                Position = side == "Right" and UDim2.new(0.5, 6, 0, 0) or UDim2.new(0, 0, 0, 0),
+                AutomaticSize = Enum.AutomaticSize.Y,
+                ClipsDescendants = true,
                 BorderSizePixel = 0, ZIndex = 103,
             })
-            AddCorner(card, 16)
+            AddCorner(card, 8)
             AddGlass(card, 124, 0.95)
             RegisterThemeable(card, { BackgroundColor3 = "HeaderBg", BackgroundTransparency = "HeaderTransparency" })
-            local cardStroke = AddStroke(card, 1, 0.5)
+            local cardStroke = AddStroke(card, 1, 0.62)
             RegisterThemeable(cardStroke, { Color = "ElementStroke" })
             section.Card = card
             section.Instance = card
 
             local header = New("TextButton", card, {
-                Name = "SectionHeader", Size = UDim2.new(1, 0, 0, 42),
+                Name = "SectionHeader", Size = UDim2.new(1, 0, 0, 36),
                 Text = "", AutoButtonColor = false, BorderSizePixel = 0,
                 BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 104,
             })
             section.Header = header
             local accentBar = New("Frame", header, {
-                Size = UDim2.new(0, 3, 0, 18), Position = UDim2.new(0, 14, 0.5, -9),
+                Size = UDim2.new(0, 3, 0, 14), Position = UDim2.new(0, 12, 0.5, -7),
                 BorderSizePixel = 0, ZIndex = 105,
             })
             AddCorner(accentBar, 99)
@@ -2573,20 +2738,18 @@ function Library:CreateWindow(options)
                 return current.IsRGB and accentBar.BackgroundColor3 or current.Accent
             end })
             local label = ElementLabel(header, section.Name,
-                UDim2.new(1, -120, 0, 20), UDim2.new(0, 26, 0, 6), "Bold", 12, "TextPrimary")
+                UDim2.new(1, -110, 0, 18), UDim2.new(0, 22, 0, 3), "Bold", 12, "TextPrimary")
             label.ZIndex = 105
             local desc = ElementLabel(header, sectionOptions.Description or sectionOptions.Desc or "",
-                UDim2.new(1, -120, 0, 13), UDim2.new(0, 26, 0, 24), "Medium", 9, "TextSecondary")
+                UDim2.new(1, -110, 0, 13), UDim2.new(0, 22, 0, 20), "Medium", 10, "TextSecondary")
             desc.ZIndex = 105
             if desc.Text == "" then
-                label.Position = UDim2.new(0, 26, 0.5, -10)
+                label.Position = UDim2.new(0, 22, 0.5, -9)
             end
             local countPill = New("Frame", header, {
-                Size = UDim2.new(0, 30, 0, 20), Position = UDim2.new(1, -72, 0.5, -10),
-                BorderSizePixel = 0, ZIndex = 105,
+                Size = UDim2.new(0, 26, 0, 18), Position = UDim2.new(1, -66, 0.5, -9),
+                BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 105,
             })
-            AddCorner(countPill, 99)
-            RegisterThemeable(countPill, { BackgroundColor3 = "ElementBg", BackgroundTransparency = "ElementTransparency" })
             local countLabel = ElementLabel(countPill, "0",
                 UDim2.new(1, 0, 1, 0), UDim2.new(0, 0, 0, 0), "Bold", 9, "TextSecondary")
             countLabel.TextXAlignment = Enum.TextXAlignment.Center
@@ -2602,7 +2765,7 @@ function Library:CreateWindow(options)
 
             local body = New("Frame", card, {
                 Name = "SectionBody", Size = UDim2.new(1, 0, 0, 0),
-                Position = UDim2.new(0, 0, 0, 42),
+                Position = UDim2.new(0, 0, 0, 36),
                 AutomaticSize = section.Collapsed and Enum.AutomaticSize.None or Enum.AutomaticSize.Y,
                 BackgroundTransparency = 1, BorderSizePixel = 0,
                 ClipsDescendants = true, Visible = not section.Collapsed, ZIndex = 104,
@@ -2611,8 +2774,8 @@ function Library:CreateWindow(options)
                 Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder,
             })
             New("UIPadding", body, {
-                PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10),
-                PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 10),
+                PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8),
+                PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 8),
             })
             section.Body = body
             section.BodyLayout = bodyLayout
@@ -2690,6 +2853,9 @@ function Library:CreateWindow(options)
                     return result
                 end
             end
+            for _, method in ipairs(methods) do
+                section[string.sub(method, 7)] = section[method]
+            end
             section.AddParagraph = section.CreateParagraph
             section.AddLabel = section.CreateLabel
             section.AddButton = section.CreateButton
@@ -2705,6 +2871,9 @@ function Library:CreateWindow(options)
             return section
         end
         Tab.AddSection = Tab.CreateSection
+        Tab.Section = Tab.CreateSection
+        Tab.Groupbox = Tab.CreateSection
+        Tab.CreateGroupbox = Tab.CreateSection
 
         if Library._AttachTabComponents then Library._AttachTabComponents(Tab) end
 
@@ -2854,7 +3023,7 @@ local function CreateLabel(Tab, ...)
     options.Name = options.Name or options.Text or "Label"
     local frame, stroke, scale, item = Tab:_MakeElement("Frame", options.Height or 36, options.Name, "Label", options)
     Tab:_Hover(frame, stroke, scale)
-    local label = ElementLabel(frame, options.Text or options.Name, UDim2.new(1, -32, 1, 0), UDim2.new(0, 16, 0, 0), options.Bold and "Bold" or "Medium", options.TextSize or 11, options.ColorKey or "TextPrimary")
+    local label = ElementLabel(frame, options.Text or options.Name, UDim2.new(1, -32, 1, 0), UDim2.new(0, 12, 0, 0), options.Bold and "Bold" or "Medium", options.TextSize or 11, options.ColorKey or "TextPrimary")
     item.NameLabel = label
     local value = label.Text
     local controller
@@ -2921,15 +3090,15 @@ end
 local function CreateButton(Tab, ...)
     local options = Normalize({ "Name", "Callback" }, ...)
     options.Name = options.Name or "Button"
-    local frame, stroke, scale, item = Tab:_MakeElement("TextButton", 42, options.Name .. " " .. tostring(options.Description or ""), "Button", options)
+    local frame, stroke, scale, item = Tab:_MakeElement("TextButton", 38, options.Name .. " " .. tostring(options.Description or ""), "Button", options)
     frame.Text = ""
     frame.AutoButtonColor = false
     Tab:_Hover(frame, stroke, scale)
     AddPress(frame, scale)
-    local label = ElementLabel(frame, options.Name, UDim2.new(1, options.Description and -150 or -70, 0, options.Description and 18 or 42), UDim2.new(0, 16, 0, options.Description and 5 or 0), "Bold", 11, "TextPrimary")
+    local label = ElementLabel(frame, options.Name, UDim2.new(1, options.Description and -150 or -70, 0, options.Description and 17 or 38), UDim2.new(0, 12, 0, options.Description and 4 or 0), "Bold", 12, "TextPrimary")
     item.NameLabel = label
     if options.Description then
-        ElementLabel(frame, options.Description, UDim2.new(1, -150, 0, 14), UDim2.new(0, 16, 0, 23), "Regular", 9, "TextSecondary")
+        ElementLabel(frame, options.Description, UDim2.new(1, -150, 0, 14), UDim2.new(0, 12, 0, 21), "Regular", 10, "TextSecondary")
     end
     local arrow = ElementLabel(frame, "›", UDim2.new(0, 28, 1, 0), UDim2.new(1, -40, 0, 0), "Bold", 20, "TextDark")
     arrow.TextXAlignment = Enum.TextXAlignment.Center
@@ -2996,18 +3165,18 @@ local function CreateToggle(Tab, ...)
     local options = Normalize({ "Name", "Default", "Flag", "Callback" }, ...)
     options.Name = options.Name or "Toggle"
     local value = GetOpt(options, { "Default", "CurrentValue", "Value" }, false) == true
-    local frame, stroke, scale, item = Tab:_MakeElement("TextButton", 42, options.Name .. " " .. tostring(options.Description or ""), "Toggle", options)
+    local frame, stroke, scale, item = Tab:_MakeElement("TextButton", 38, options.Name .. " " .. tostring(options.Description or ""), "Toggle", options)
     frame.Text = ""
     frame.AutoButtonColor = false
     Tab:_Hover(frame, stroke, scale)
     AddPress(frame, scale)
-    local label = ElementLabel(frame, options.Name, UDim2.new(1, -92, 0, options.Description and 18 or 42), UDim2.new(0, 16, 0, options.Description and 5 or 0), "Bold", 11, "TextPrimary")
+    local label = ElementLabel(frame, options.Name, UDim2.new(1, -84, 0, options.Description and 17 or 38), UDim2.new(0, 12, 0, options.Description and 4 or 0), "Bold", 12, "TextPrimary")
     item.NameLabel = label
     if options.Description then
-        ElementLabel(frame, options.Description, UDim2.new(1, -92, 0, 14), UDim2.new(0, 16, 0, 23), "Regular", 9, "TextSecondary")
+        ElementLabel(frame, options.Description, UDim2.new(1, -84, 0, 14), UDim2.new(0, 12, 0, 21), "Regular", 10, "TextSecondary")
     end
     local switch = New("Frame", frame, {
-        Size = UDim2.new(0, 48, 0, 26), Position = UDim2.new(1, -64, 0.5, -13),
+        Size = UDim2.new(0, 44, 0, 24), Position = UDim2.new(1, -56, 0.5, -12),
         BorderSizePixel = 0, ZIndex = 106,
     })
     AddCorner(switch, 99)
@@ -3015,7 +3184,7 @@ local function CreateToggle(Tab, ...)
     local switchStroke = AddStroke(switch, 1, 0.4)
     RegisterThemeable(switchStroke, { Color = "ElementStroke" })
     local knob = New("Frame", switch, {
-        Size = UDim2.new(0, 20, 0, 20), Position = UDim2.new(0, 3, 0.5, -10),
+        Size = UDim2.new(0, 18, 0, 18), Position = UDim2.new(0, 3, 0.5, -9),
         BackgroundColor3 = C(255, 255, 255), BorderSizePixel = 0, ZIndex = 107,
     })
     AddCorner(knob, 99)
@@ -3038,7 +3207,7 @@ local function CreateToggle(Tab, ...)
             })
         end
         Tween(knob, animate == false and 0 or 0.28, {
-            Position = value and UDim2.new(1, -23, 0.5, -10) or UDim2.new(0, 3, 0.5, -10),
+            Position = value and UDim2.new(1, -21, 0.5, -9) or UDim2.new(0, 3, 0.5, -9),
         }, Enum.EasingStyle.Quint)
         if Tab.Window.CurrentTab and Tab.Window.CurrentTab.Tab == Tab then
             Tab.Window:ApplyElementFilter()
@@ -3091,12 +3260,12 @@ local function CreateSlider(Tab, ...)
         return clamp(number, minValue, maxValue)
     end
     local value = NormalizeValue(GetOpt(options, { "Default", "CurrentValue", "Value" }, minValue))
-    local frame, stroke, scale, item = Tab:_MakeElement("Frame", 58, options.Name, "Slider", options)
+    local frame, stroke, scale, item = Tab:_MakeElement("Frame", 52, options.Name, "Slider", options)
     Tab:_Hover(frame, stroke, scale)
-    local label = ElementLabel(frame, options.Name, UDim2.new(1, -102, 0, 22), UDim2.new(0, 16, 0, 7), "Bold", 11, "TextPrimary")
+    local label = ElementLabel(frame, options.Name, UDim2.new(1, -98, 0, 20), UDim2.new(0, 12, 0, 6), "Bold", 12, "TextPrimary")
     item.NameLabel = label
     local valuePill = New("Frame", frame, {
-        Size = UDim2.new(0, 62, 0, 22), Position = UDim2.new(1, -78, 0, 7),
+        Size = UDim2.new(0, 62, 0, 20), Position = UDim2.new(1, -74, 0, 6),
         BorderSizePixel = 0, ZIndex = 106,
     })
     AddCorner(valuePill, 10)
@@ -3105,7 +3274,7 @@ local function CreateSlider(Tab, ...)
     local valueLabel = ElementLabel(valuePill, FormatNumber(value, increment, suffix), UDim2.new(1, 0, 1, 0), UDim2.new(0, 0, 0, 0), "Bold", 10, "TextPrimary")
     valueLabel.TextXAlignment = Enum.TextXAlignment.Center
     local track = New("TextButton", frame, {
-        Size = UDim2.new(1, -32, 0, 7), Position = UDim2.new(0, 16, 1, -18),
+        Size = UDim2.new(1, -24, 0, 6), Position = UDim2.new(0, 12, 1, -16),
         Text = "", AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 106,
     })
     AddCorner(track, 99)
@@ -3127,7 +3296,7 @@ local function CreateSlider(Tab, ...)
         return theme.IsRGB and fill.BackgroundColor3 or theme.Accent
     end })
     local knob = New("Frame", track, {
-        Size = UDim2.new(0, 16, 0, 16), AnchorPoint = Vector2.new(0.5, 0.5),
+        Size = UDim2.new(0, 12, 0, 16), AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.new(0, 0, 0.5, 0), BackgroundColor3 = C(255, 255, 255),
         BorderSizePixel = 0, ZIndex = 108,
     })
@@ -3208,14 +3377,14 @@ local function CreateRangeSlider(Tab, ...)
     if value.Min > value.Max then value.Min, value.Max = value.Max, value.Min end
     local frame, stroke, scale, item = Tab:_MakeElement("Frame", 92, options.Name, "RangeSlider", options)
     Tab:_Hover(frame, stroke, scale)
-    local label = ElementLabel(frame, options.Name, UDim2.new(1, -112, 0, 20), UDim2.new(0, 16, 0, 7), "Bold", 11, "TextPrimary")
+    local label = ElementLabel(frame, options.Name, UDim2.new(1, -112, 0, 20), UDim2.new(0, 12, 0, 7), "Bold", 12, "TextPrimary")
     item.NameLabel = label
     local valueLabel = ElementLabel(frame, "", UDim2.new(0, 96, 0, 20), UDim2.new(1, -110, 0, 7), "Bold", 10, "TextSecondary")
     valueLabel.TextXAlignment = Enum.TextXAlignment.Right
     local tracks = {}
     local controller
     local function MakeTrack(y, key)
-        ElementLabel(frame, key, UDim2.new(0, 34, 0, 16), UDim2.new(0, 16, 0, y - 5), "Bold", 9, "TextDark")
+        ElementLabel(frame, key, UDim2.new(0, 34, 0, 16), UDim2.new(0, 12, 0, y - 5), "Bold", 9, "TextDark")
         local track = New("TextButton", frame, {
             Size = UDim2.new(1, -74, 0, 7), Position = UDim2.new(0, 54, 0, y),
             Text = "", AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 106,
@@ -3299,7 +3468,7 @@ local function CreateProgressBar(Tab, ...)
     local value = clamp(tonumber(GetOpt(options, { "Default", "CurrentValue", "Value" }, 0)) or 0, 0, maxValue)
     local frame, stroke, scale, item = Tab:_MakeElement("Frame", 54, options.Name, "ProgressBar", options)
     Tab:_Hover(frame, stroke, scale)
-    local label = ElementLabel(frame, options.Name, UDim2.new(1, -92, 0, 20), UDim2.new(0, 16, 0, 7), "Bold", 11, "TextPrimary")
+    local label = ElementLabel(frame, options.Name, UDim2.new(1, -92, 0, 20), UDim2.new(0, 12, 0, 7), "Bold", 12, "TextPrimary")
     item.NameLabel = label
     local percentLabel = ElementLabel(frame, "0%", UDim2.new(0, 62, 0, 20), UDim2.new(1, -78, 0, 7), "Bold", 10, "TextSecondary")
     percentLabel.TextXAlignment = Enum.TextXAlignment.Right
@@ -3373,10 +3542,10 @@ local function CreateGraph(Tab, ...)
     local values = options.Values or {}
     local frame, stroke, scale, item = Tab:_MakeElement("Frame", options.Height or 130, options.Name, "Graph", options)
     Tab:_Hover(frame, stroke, scale)
-    local label = ElementLabel(frame, options.Name, UDim2.new(1, -32, 0, 20), UDim2.new(0, 16, 0, 8), "Bold", 11, "TextPrimary")
+    local label = ElementLabel(frame, options.Name, UDim2.new(1, -32, 0, 20), UDim2.new(0, 12, 0, 8), "Bold", 12, "TextPrimary")
     item.NameLabel = label
     local chart = New("Frame", frame, {
-        Size = UDim2.new(1, -32, 1, -48), Position = UDim2.new(0, 16, 0, 36),
+        Size = UDim2.new(1, -32, 1, -48), Position = UDim2.new(0, 12, 0, 36),
         BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 106,
     })
     local bars = {}
@@ -3421,10 +3590,10 @@ local function CreateRing(Tab, ...)
     local value = clamp(tonumber(GetOpt(options, { "Default", "CurrentValue", "Value" }, 0)) or 0, 0, 100)
     local frame, stroke, scale, item = Tab:_MakeElement("Frame", options.Height or 104, options.Name, "Ring", options)
     Tab:_Hover(frame, stroke, scale)
-    local label = ElementLabel(frame, options.Name, UDim2.new(1, -120, 0, 22), UDim2.new(0, 16, 0, 14), "Bold", 12, "TextPrimary")
+    local label = ElementLabel(frame, options.Name, UDim2.new(1, -120, 0, 22), UDim2.new(0, 12, 0, 14), "Bold", 12, "TextPrimary")
     item.NameLabel = label
     if options.Description then
-        local desc = ElementLabel(frame, options.Description, UDim2.new(1, -120, 0, 36), UDim2.new(0, 16, 0, 38), "Regular", 10, "TextSecondary")
+        local desc = ElementLabel(frame, options.Description, UDim2.new(1, -120, 0, 36), UDim2.new(0, 12, 0, 38), "Regular", 10, "TextSecondary")
         desc.TextWrapped = true
         desc.TextYAlignment = Enum.TextYAlignment.Top
     end
@@ -3498,15 +3667,15 @@ local function CreateDropdownInternal(Tab, options, multi)
         if type(value) == "table" then value = value[1] end
     end
     local searchText = options.Name .. " " .. table.concat(optionList, " ")
-    local frame, stroke, scale, item = Tab:_MakeElement("TextButton", 42, searchText, "Dropdown", options)
+    local frame, stroke, scale, item = Tab:_MakeElement("TextButton", 38, searchText, "Dropdown", options)
     frame.Text = ""
     frame.AutoButtonColor = false
     Tab:_Hover(frame, stroke, scale)
-    local label = ElementLabel(frame, options.Name, UDim2.new(0.42, -16, 0, 42), UDim2.new(0, 16, 0, 0), "Bold", 11, "TextPrimary")
+    local label = ElementLabel(frame, options.Name, UDim2.new(0.45, -12, 0, 38), UDim2.new(0, 12, 0, 0), "Bold", 12, "TextPrimary")
     item.NameLabel = label
-    local valueLabel = ElementLabel(frame, "", UDim2.new(0.58, -58, 0, 42), UDim2.new(0.42, 0, 0, 0), "Medium", 10, "TextSecondary")
+    local valueLabel = ElementLabel(frame, "", UDim2.new(0.55, -48, 0, 38), UDim2.new(0.45, 0, 0, 0), "Medium", 10, "TextSecondary")
     valueLabel.TextXAlignment = Enum.TextXAlignment.Right
-    local chevron = ElementLabel(frame, "⌄", UDim2.new(0, 28, 0, 42), UDim2.new(1, -38, 0, 0), "Bold", 16, "TextSecondary")
+    local chevron = ElementLabel(frame, "⌄", UDim2.new(0, 28, 0, 38), UDim2.new(1, -38, 0, 0), "Bold", 16, "TextSecondary")
     chevron.TextXAlignment = Enum.TextXAlignment.Center
 
     local panel = New("Frame", frame, {
@@ -3818,12 +3987,12 @@ local function CreateInput(Tab, ...)
     local options = Normalize({ "Name", "Default", "Flag", "Callback" }, ...)
     options.Name = options.Name or "Input"
     local value = tostring(GetOpt(options, { "Default", "CurrentValue", "Value", "Text" }, "") or "")
-    local frame, stroke, scale, item = Tab:_MakeElement("Frame", 42, options.Name .. " " .. tostring(options.Placeholder or ""), "Input", options)
+    local frame, stroke, scale, item = Tab:_MakeElement("Frame", 38, options.Name .. " " .. tostring(options.Placeholder or ""), "Input", options)
     Tab:_Hover(frame, stroke, scale)
-    local label = ElementLabel(frame, options.Name, UDim2.new(0.42, -16, 0, options.Description and 18 or 42), UDim2.new(0, 16, 0, options.Description and 5 or 0), "Bold", 11, "TextPrimary")
+    local label = ElementLabel(frame, options.Name, UDim2.new(0.45, -12, 0, options.Description and 17 or 38), UDim2.new(0, 12, 0, options.Description and 4 or 0), "Bold", 12, "TextPrimary")
     item.NameLabel = label
     if options.Description then
-        ElementLabel(frame, options.Description, UDim2.new(0.42, -16, 0, 14), UDim2.new(0, 16, 0, 23), "Regular", 9, "TextSecondary")
+        ElementLabel(frame, options.Description, UDim2.new(0.45, -12, 0, 14), UDim2.new(0, 12, 0, 21), "Regular", 10, "TextSecondary")
     end
     local input = New("TextBox", frame, {
         Size = UDim2.new(0.58, -28, 0, 30), Position = UDim2.new(0.42, 12, 0.5, -15),
@@ -3919,18 +4088,18 @@ local function CreateKeybind(Tab, ...)
     options.Name = options.Name or "Keybind"
     local mode = options.Mode or "Toggle"
     local key = ParseKeyCode(GetOpt(options, { "Default", "CurrentKeybind", "CurrentValue", "Value", "Key" }, Enum.KeyCode.Unknown))
-    local frame, stroke, scale, item = Tab:_MakeElement("TextButton", 42, options.Name .. " " .. key.Name, "Keybind", options)
+    local frame, stroke, scale, item = Tab:_MakeElement("TextButton", 38, options.Name .. " " .. key.Name, "Keybind", options)
     frame.Text = ""
     frame.AutoButtonColor = false
     Tab:_Hover(frame, stroke, scale)
     AddPress(frame, scale)
-    local label = ElementLabel(frame, options.Name, UDim2.new(1, -132, 0, options.Description and 18 or 42), UDim2.new(0, 16, 0, options.Description and 5 or 0), "Bold", 11, "TextPrimary")
+    local label = ElementLabel(frame, options.Name, UDim2.new(1, -124, 0, options.Description and 17 or 38), UDim2.new(0, 12, 0, options.Description and 4 or 0), "Bold", 12, "TextPrimary")
     item.NameLabel = label
     if options.Description then
-        ElementLabel(frame, options.Description, UDim2.new(1, -132, 0, 14), UDim2.new(0, 16, 0, 23), "Regular", 9, "TextSecondary")
+        ElementLabel(frame, options.Description, UDim2.new(1, -124, 0, 14), UDim2.new(0, 12, 0, 21), "Regular", 10, "TextSecondary")
     end
     local pill = New("Frame", frame, {
-        Size = UDim2.new(0, 96, 0, 28), Position = UDim2.new(1, -112, 0.5, -14),
+        Size = UDim2.new(0, 96, 0, 26), Position = UDim2.new(1, -108, 0.5, -13),
         BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 106,
     })
     AddCorner(pill, 10)
@@ -4053,11 +4222,11 @@ local function CreateColorPicker(Tab, ...)
     if typeof(value) ~= "Color3" then value = C(56, 225, 255) end
     local hue, saturation, brightness = value:ToHSV()
     local rainbow = options.Rainbow == true
-    local frame, stroke, scale, item = Tab:_MakeElement("TextButton", 42, options.Name .. " " .. ColorToHex(value), "ColorPicker", options)
+    local frame, stroke, scale, item = Tab:_MakeElement("TextButton", 38, options.Name .. " " .. ColorToHex(value), "ColorPicker", options)
     frame.Text = ""
     frame.AutoButtonColor = false
     Tab:_Hover(frame, stroke, scale)
-    local label = ElementLabel(frame, options.Name, UDim2.new(1, -132, 0, 42), UDim2.new(0, 16, 0, 0), "Bold", 11, "TextPrimary")
+    local label = ElementLabel(frame, options.Name, UDim2.new(1, -124, 0, 38), UDim2.new(0, 12, 0, 0), "Bold", 12, "TextPrimary")
     item.NameLabel = label
     local preview = New("Frame", frame, {
         Size = UDim2.new(0, 54, 0, 26), Position = UDim2.new(1, -112, 0.5, -13),
@@ -4067,7 +4236,7 @@ local function CreateColorPicker(Tab, ...)
     AddGlass(preview, 112, 0.55)
     local previewStroke = AddStroke(preview, 1, 0.35)
     RegisterThemeable(previewStroke, { Color = "ElementStroke" })
-    local chevron = ElementLabel(frame, "⌄", UDim2.new(0, 28, 0, 42), UDim2.new(1, -40, 0, 0), "Bold", 16, "TextSecondary")
+    local chevron = ElementLabel(frame, "⌄", UDim2.new(0, 28, 0, 38), UDim2.new(1, -40, 0, 0), "Bold", 16, "TextSecondary")
     chevron.TextXAlignment = Enum.TextXAlignment.Center
 
     local panel = New("Frame", frame, {
@@ -4333,6 +4502,18 @@ function Library._AttachTabComponents(Tab)
     Tab.AddColorPicker = CreateColorPicker
     Tab.AddColourPicker = CreateColorPicker
     Tab.CreateColourPicker = CreateColorPicker
+    Tab.Paragraph = CreateParagraph
+    Tab.Label = CreateLabel
+    Tab.Divider = CreateDivider
+    Tab.Button = CreateButton
+    Tab.Toggle = CreateToggle
+    Tab.Slider = CreateSlider
+    Tab.Dropdown = CreateDropdown
+    Tab.Input = CreateInput
+    Tab.TextBox = CreateInput
+    Tab.Keybind = CreateKeybind
+    Tab.ColorPicker = CreateColorPicker
+    Tab.ColourPicker = CreateColorPicker
 end
 
 -- ============================================================
@@ -4617,7 +4798,7 @@ local function CreateSettingsTab(Window, options)
                     if not confirmed then return end
                     Library.Settings = {
                         Opacity = 100, Scale = 100, Animations = true, Compact = false,
-                        Material = "Solid", CornerScale = 100, GlassStrength = 90, Font = "Montserrat",
+                        Material = "Solid", CornerScale = 100, GlassStrength = 90, Font = "SourceSans",
                         NotificationPosition = "BottomRight", Watermark = false,
                         KeybindList = false, BackgroundImage = "", BackgroundTransparency = 82,
                     }
@@ -4975,100 +5156,99 @@ function Library._AttachWindowMethods(Window)
     Window.AddUniversalTab = CreateUniversalTab
 end
 
+function Library:Window(options)
+    return Library:CreateWindow(options)
+end
+
 -- ============================================================
 -- Demo showcase
 -- ============================================================
 function Library:Demo()
     local Window = Library:CreateWindow({
         Name = "Nova Hub",
-        Subtitle = "Universal UI Library",
-        Theme = "Nova Hybrid",
+        Subtitle = "Synthesis UI",
+        Theme = "Mac Dark",
+        Material = "Solid",
+        Size = Vector2.new(880, 620),
         ConfigFolder = "NovaUI",
         AutoSave = true,
         ToggleKey = Enum.KeyCode.RightShift,
     })
-    local main = Window:CreateTab("Main", "home")
-    local controls = main:CreateSection("Controls")
-    controls:CreateParagraph({
-        Title = "Welcome to Nova UI",
-        Content = "Search di header, Active Only, section collapse, resize dari pojok kanan bawah, minimize, dan floating button semuanya aktif.",
-    })
-    local demoToggle = controls:CreateToggle({
-        Name = "Demo Toggle", Description = "Toggle dengan keybind terhubung",
-        Default = false, Flag = "DemoToggle",
-        Callback = function(value)
-            Library:Notify({ Title = "Demo Toggle", Content = "State: " .. tostring(value), Type = "Info", Duration = 1.5 })
-        end,
-    })
-    controls:CreateKeybind({
-        Name = "Demo Toggle Key", Default = Enum.KeyCode.F,
-        Mode = "Toggle", Flag = "DemoToggleKey", LinkedToggle = demoToggle,
-    })
-    controls:CreateSlider({
-        Name = "Demo Slider", Min = 0, Max = 100, Default = 50,
-        Increment = 1, Suffix = "%", Flag = "DemoSlider",
-    })
-    controls:CreateRangeSlider({
-        Name = "Demo Range", Min = 0, Max = 100,
-        Default = { Min = 25, Max = 75 }, Flag = "DemoRange",
-    })
-    controls:CreateDropdown({
-        Name = "Demo Dropdown", Options = { "Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta" },
-        Default = "Alpha", Flag = "DemoDropdown",
-    })
-    controls:CreateMultiDropdown({
-        Name = "Demo Multi Dropdown", Options = { "ESP", "Aimbot", "Fly", "Speed", "Noclip", "God Mode" },
-        Default = { "ESP" }, Flag = "DemoMulti",
-    })
-    controls:CreateInput({
-        Name = "Demo Input", Placeholder = "Type something...", Flag = "DemoInput",
-    })
-    controls:CreateColorPicker({
-        Name = "Demo Color", Default = C(56, 225, 255), Flag = "DemoColor",
-    })
-    controls:CreateButtonRow({
-        Name = "Demo Actions",
-        Buttons = {
-            { Name = "Notify", Primary = true, Callback = function()
-                Library:Notify({ Title = "Nova UI", Content = "Halo dari demo.", Type = "Success" })
-            end },
-            { Name = "Dialog", Callback = function()
-                Library:Dialog({ Title = "Demo Dialog", Content = "Dialog modal dengan animasi." })
-            end },
-            { Name = "Changelog", Callback = function()
-                Library:Changelog({
-                    Title = "Nova UI v" .. Library.Version,
-                    Items = { "21 themes + accent presets", "Config profiles + auto save", "Universal tab bawaan", "Watermark + keybind list" },
-                })
-            end },
-        },
-    })
 
-    local visuals = Window:CreateTab("Visuals", "eye")
-    local display = visuals:CreateSection("Display Components")
-    display:CreateStatTiles({
+    local mainGroup = Window:TabGroup("Main")
+    local home = mainGroup:Tab("Home", "home")
+    local welcome = home:CreateSection({ Name = "Welcome", Column = "Full" })
+    welcome:CreateParagraph({
+        Title = "Nova UI v" .. Library.Version,
+        Content = "Sintesis Luna, MacLib, drawing menu, uwuware, dan Sirius: sidebar + traffic lights, groupbox dua kolom, sub-option inline, SmartBar search, toast notification.",
+    })
+    welcome:CreateStatTiles({
         Tiles = {
-            { Title = "FPS", Value = "60", Sub = "stable" },
-            { Title = "PING", Value = "42ms", Sub = "good" },
             { Title = "THEMES", Value = tostring(#Library:GetThemes()), Sub = "built-in" },
+            { Title = "MATERIAL", Value = Library.Settings.Material, Sub = "current" },
+            { Title = "VERSION", Value = Library.Version, Sub = "synthesis" },
         },
     })
-    display:CreateProgressBar({ Name = "Demo Progress", Default = 72, Max = 100 })
-    display:CreateGraph({ Name = "Demo Graph", Values = { 24, 48, 36, 72, 58, 90, 66, 82 } })
-    display:CreateRing({
-        Name = "Demo Ring", Default = 78,
-        Description = "Ring progress 36 segment dengan accent color aktif.",
+    local quick = home:CreateSection("Quick Actions")
+    quick:CreateButton({ Name = "Send Notification", Callback = function()
+        Library:Notify({ Title = "Nova UI", Content = "Toast ala Sirius / MacLib.", Type = "Success" })
+    end })
+    quick:CreateButton({ Name = "Open Dialog", Callback = function()
+        Library:Dialog({ Title = "Demo Dialog", Content = "Dialog modal dengan animasi Quint." })
+    end })
+    local session = home:CreateSection("Session")
+    session:CreateLabel({ Text = "Toggle window: RightShift" })
+    session:CreateKeybind({ Name = "Menu Key", Default = Enum.KeyCode.RightShift, Mode = "Toggle", Flag = "DemoMenuKey" })
+
+    local combat = mainGroup:Tab("Combat", "combat")
+    local aimbot = combat:CreateSection({ Name = "Aimbot", Column = "Left" })
+    local aimToggle = aimbot:CreateToggle({
+        Name = "Enabled", Description = "Aim assist utama",
+        Default = false, Flag = "DemoAimbot",
     })
-    display:CreateDivider({ Text = "More" })
-    display:CreateLabel({ Text = "Label component dengan tooltip", Tooltip = "Ini tooltip Nova UI." })
-    display:CreatePlayerDropdown({ Name = "Demo Player Dropdown" })
-    display:CreateTeamDropdown({ Name = "Demo Team Dropdown" })
+    aimToggle:AddColorPicker({ Name = "FOV Color", Default = C(10, 132, 255), Flag = "DemoFovColor" })
+    aimToggle:AddKeybind({ Name = "Aim Key", Default = Enum.KeyCode.E, Mode = "Hold", Flag = "DemoAimKey" })
+    aimbot:CreateSlider({ Name = "FOV", Min = 10, Max = 300, Default = 120, Increment = 1, Flag = "DemoFov" })
+    aimbot:CreateSlider({ Name = "Smoothness", Min = 0, Max = 100, Default = 35, Increment = 1, Suffix = "%", Flag = "DemoSmooth" })
+    aimbot:CreateDropdown({ Name = "Target Part", Options = { "Head", "Torso", "HumanoidRootPart", "Closest" }, Default = "Head", Flag = "DemoTargetPart" })
+    local weapon = combat:CreateSection({ Name = "Weapon", Column = "Right" })
+    weapon:CreateToggle({ Name = "Trigger Bot", Default = false, Flag = "DemoTrigger" })
+    weapon:CreateToggle({ Name = "Silent Aim", Default = false, Flag = "DemoSilent" })
+    weapon:CreateSlider({ Name = "Hit Chance", Min = 0, Max = 100, Default = 80, Increment = 1, Suffix = "%", Flag = "DemoHitChance" })
+    weapon:CreateMultiDropdown({ Name = "Checks", Options = { "Visible", "Team", "Alive", "Distance" }, Default = { "Visible", "Team" }, Flag = "DemoChecks" })
+    weapon:CreateInput({ Name = "Whitelist", Placeholder = "Username...", Flag = "DemoWhitelist" })
+
+    local visuals = mainGroup:Tab("Visuals", "eye")
+    local esp = visuals:CreateSection({ Name = "ESP", Column = "Left" })
+    local espToggle = esp:CreateToggle({ Name = "Enabled", Default = false, Flag = "DemoEsp" })
+    espToggle:AddColorPicker({ Name = "Box Color", Default = C(255, 65, 65), Flag = "DemoEspColor" })
+    esp:CreateToggle({ Name = "Name", Default = true, Flag = "DemoEspName" })
+    esp:CreateToggle({ Name = "Health Bar", Default = true, Flag = "DemoEspHealth" })
+    esp:CreateSlider({ Name = "Max Distance", Min = 50, Max = 2000, Default = 800, Increment = 10, Suffix = " studs", Flag = "DemoEspDist" })
+    local world = visuals:CreateSection({ Name = "World", Column = "Right" })
+    world:CreateToggle({ Name = "Fullbright", Default = false, Flag = "DemoFullbright" })
+    world:CreateSlider({ Name = "Field Of View", Min = 60, Max = 120, Default = 80, Increment = 1, Flag = "DemoFovCam" })
+    world:CreateColorPicker({ Name = "Ambient", Default = C(120, 120, 140), Flag = "DemoAmbient" })
+    world:CreateProgressBar({ Name = "Render Load", Default = 42, Max = 100 })
+
+    local playerGroup = Window:TabGroup("Player")
+    local player = playerGroup:Tab("Movement", "player")
+    local movement = player:CreateSection({ Name = "Movement", Column = "Left" })
+    movement:CreateToggle({ Name = "Speed", Default = false, Flag = "DemoSpeed" })
+    movement:CreateSlider({ Name = "WalkSpeed", Min = 16, Max = 200, Default = 32, Increment = 1, Flag = "DemoWalkSpeed" })
+    movement:CreateToggle({ Name = "Fly", Default = false, Flag = "DemoFly" })
+    movement:CreateSlider({ Name = "Fly Speed", Min = 10, Max = 300, Default = 60, Increment = 1, Flag = "DemoFlySpeed" })
+    local character = player:CreateSection({ Name = "Character", Column = "Right" })
+    character:CreateToggle({ Name = "Noclip", Default = false, Flag = "DemoNoclip" })
+    character:CreateToggle({ Name = "Infinite Jump", Default = false, Flag = "DemoInfJump" })
+    character:CreatePlayerDropdown({ Name = "Spectate Player" })
+    character:CreateTeamDropdown({ Name = "Team" })
 
     Window:CreateUniversalTab()
     Window:CreateSettingsTab()
     Library:Notify({
         Title = "Nova UI Loaded",
-        Content = "Tekan RightShift untuk toggle window. Coba ganti tema di Settings.",
+        Content = "Tekan RightShift untuk toggle window. Tema referensi ada di Settings.",
         Type = "Success",
         Duration = 4,
     })
