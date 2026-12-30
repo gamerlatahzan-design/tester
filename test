@@ -4017,10 +4017,11 @@ function Library:CreateWindow(options)
         end
     end)
 
-    function Window:UpdateAllTabsVisual(instant)
+    function Window:UpdateAllTabsVisual(instant, focusA, focusB)
         local current = EffectiveTheme()
-        local apply = instant and SetInstant or function(object, props) Tween(object, 0.2, props) end
+        local apply = instant and SetInstant or function(object, props) Tween(object, 0.18, props) end
         for _, tabData in ipairs(Window.Tabs) do
+          if not focusA or tabData == focusA or tabData == focusB then
             local selected = Window.CurrentTab == tabData
             if selected then
                 apply(tabData.Button, {
@@ -4054,6 +4055,7 @@ function Library:CreateWindow(options)
                 if tabData.IconImage then apply(tabData.IconImage, { ImageColor3 = current.TextSecondary }) end
                 if tabData.Stroke then apply(tabData.Stroke, { Transparency = 0.72 }) end
             end
+          end
         end
     end
 
@@ -4075,29 +4077,89 @@ function Library:CreateWindow(options)
                 if data == tabData then newIndex = index end
             end
             direction = newIndex >= oldIndex and 1 or -1
+        end
+
+        -- A token per switch: stale delays from an earlier switch can
+        -- never hide or reset the frame of a newer switch.
+        Window._tabTransitionToken = (Window._tabTransitionToken or 0) + 1
+        local token = Window._tabTransitionToken
+        local animate = Library.Settings.Animations ~= false
+        local home = UDim2.new(0, 8, 0, 54)
+
+        -- Rapid switching used to stack several old frames on screen.
+        -- Anything that is neither the outgoing nor the incoming tab
+        -- is hidden immediately.
+        for _, data in ipairs(Window.Tabs) do
+            if data ~= oldTab and data ~= tabData and data.Frame then
+                CancelTweens(data.Frame)
+                data.Frame.Visible = false
+                data.Frame.Position = home
+                data.Frame.GroupTransparency = 0
+            end
+        end
+
+        if oldTab and oldTab.Frame then
+            CancelTweens(oldTab.Frame)
             oldTab.Frame.ZIndex = 103
-            Tween(oldTab.Frame, 0.28, {
-                Position = UDim2.new(0, 8 - direction * 14, 0, 54),
-            })
-            task.delay(0.29, function()
-                if Window.CurrentTab ~= oldTab then
-                    oldTab.Frame.Visible = false
-                    oldTab.Frame.Position = UDim2.new(0, 8, 0, 54)
+            if animate and oldTab.Frame.Visible then
+                Tween(oldTab.Frame, 0.16, {
+                    Position = UDim2.new(0, 8 - direction * 10, 0, 54),
+                    GroupTransparency = 1,
+                }, Enum.EasingStyle.Cubic, Enum.EasingDirection.In)
+                task.delay(0.17, function()
+                    if Window._tabTransitionToken == token
+                        and Window.CurrentTab ~= oldTab then
+                        oldTab.Frame.Visible = false
+                        oldTab.Frame.Position = home
+                        oldTab.Frame.GroupTransparency = 0
+                    end
+                end)
+            else
+                oldTab.Frame.Visible = false
+                oldTab.Frame.Position = home
+                oldTab.Frame.GroupTransparency = 0
+            end
+        end
+
+        CancelTweens(tabData.Frame)
+        tabData.Frame.Size = UDim2.new(1, -16, 1, -62)
+        tabData.Frame.Position = animate
+            and UDim2.new(0, 8 + direction * 14, 0, 54) or home
+        tabData.Frame.GroupTransparency = animate and 1 or 0
+        tabData.Frame.ZIndex = 104
+        tabData.Frame.Visible = true
+        Window.CurrentTab = tabData
+        if animate then
+            Tween(tabData.Frame, 0.24, {
+                Position = home,
+                GroupTransparency = 0,
+            }, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out)
+            task.delay(0.26, function()
+                if Window._tabTransitionToken == token
+                    and Window.CurrentTab == tabData then
+                    tabData.Frame.Position = home
+                    tabData.Frame.GroupTransparency = 0
                 end
             end)
         end
-        tabData.Frame.Size = UDim2.new(1, -16, 1, -62)
-        tabData.Frame.Position = UDim2.new(0, 8 + direction * 18, 0, 54)
-        tabData.Frame.ZIndex = 104
-        tabData.Frame.Visible = true
-        Tween(tabData.Frame, 0.3, { Position = UDim2.new(0, 8, 0, 54) })
-        Window.CurrentTab = tabData
-        Window:UpdateAllTabsVisual()
-        Window:ApplyElementFilter()
-        if tabData.Tab and tabData.Tab._QueueLayout then tabData.Tab:_QueueLayout() end
-        if tabData.Tab and tabData.Tab._EnsureServerLoaded then
-            tabData.Tab:_EnsureServerLoaded()
-        end
+        Window:UpdateAllTabsVisual(false, oldTab, tabData)
+
+        -- Filtering/layout can be heavy on big tabs (Playground, Server).
+        -- Defer it one frame so it never blocks the transition tween
+        -- and leaves the old frame frozen on screen.
+        task.defer(function()
+            if Window._tabTransitionToken ~= token
+                or Window.CurrentTab ~= tabData then
+                return
+            end
+            Window:ApplyElementFilter()
+            if tabData.Tab and tabData.Tab._QueueLayout then
+                tabData.Tab:_QueueLayout()
+            end
+            if tabData.Tab and tabData.Tab._EnsureServerLoaded then
+                tabData.Tab:_EnsureServerLoaded()
+            end
+        end)
     end
 
     function Window:GetTab(nameOrTab)
@@ -4390,12 +4452,18 @@ function Library:CreateWindow(options)
             end
             return count
         end
-        tabContent = New("ScrollingFrame", contentArea, {
-            Name = Tab.Name, Size = UDim2.new(1, -16, 1, -62),
+        local tabGroup = New("CanvasGroup", contentArea, {
+            Name = Tab.Name .. "Frame", Size = UDim2.new(1, -16, 1, -62),
             Position = UDim2.new(0, 8, 0, 54), BackgroundTransparency = 1,
+            BorderSizePixel = 0, GroupTransparency = 0,
+            Visible = false, ZIndex = 103,
+        })
+        tabContent = New("ScrollingFrame", tabGroup, {
+            Name = Tab.Name, Size = UDim2.new(1, 0, 1, 0),
+            Position = UDim2.new(0, 0, 0, 0), BackgroundTransparency = 1,
             BorderSizePixel = 0, ScrollBarThickness = 4,
             ScrollBarImageTransparency = 0.4,
-            CanvasSize = UDim2.new(0, 0, 0, 0), Visible = false, ZIndex = 103,
+            CanvasSize = UDim2.new(0, 0, 0, 0), Visible = true, ZIndex = 103,
         })
         RegisterThemeable(tabContent, { ScrollBarImageColor3 = "ElementStroke" })
         holder = New("Frame", tabContent, {
@@ -4403,7 +4471,8 @@ function Library:CreateWindow(options)
             Position = UDim2.new(0, 0, 0, 0), BackgroundTransparency = 1,
             BorderSizePixel = 0, ClipsDescendants = false, ZIndex = 103,
         })
-        Tab.Frame = tabContent
+        Tab.Frame = tabGroup
+        Tab.ScrollFrame = tabContent
         Tab.Holder = holder
         tabContent:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
             Tab:_QueueLayout()
@@ -4463,7 +4532,7 @@ function Library:CreateWindow(options)
             Name = Tab.Name, NameID = Tab.NameID, Button = tabButton, Label = tabLabel,
             _localizedEntry = tabLocalizedEntry,
             IconImage = iconImage, IconBg = iconBg, Divider = tabDivider,
-            Stroke = tabStroke, Indicator = indicator, Frame = tabContent, Tab = Tab,
+            Stroke = tabStroke, Indicator = indicator, Frame = tabGroup, Tab = Tab,
             LayoutOrder = layoutOrder, IsBuiltIn = Tab.IsBuiltIn,
             BuiltInKey = builtInKey, InBuiltInGroup = Tab.InBuiltInGroup,
         }
@@ -4855,7 +4924,7 @@ function Library:CreateWindow(options)
         if not Window._firstTab then
             Window._firstTab = true
             Window.CurrentTab = tabData
-            tabContent.Visible = true
+            tabData.Frame.Visible = true
             if Tab.IsBuiltIn and Window._creatingBuiltInTabs then
                 Window._builtInAutoSelected = true
             end
@@ -4871,8 +4940,9 @@ function Library:CreateWindow(options)
                     oldTab.Frame.Visible = false
                     oldTab.Frame.Position = UDim2.new(0, 8, 0, 54)
                 end
-                tabContent.Position = UDim2.new(0, 8, 0, 54)
-                tabContent.Visible = true
+                tabData.Frame.Position = UDim2.new(0, 8, 0, 54)
+                tabData.Frame.GroupTransparency = 0
+                tabData.Frame.Visible = true
                 Window.CurrentTab = tabData
                 Window:UpdateAllTabsVisual()
                 Window:ApplyElementFilter()
