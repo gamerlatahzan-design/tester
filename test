@@ -1,5 +1,5 @@
 --[[
-    LouisHub UI v3.5.0
+    LouisHub UI v3.7.0
     Single-file Roblox UI library.
 
     Quick start:
@@ -17,9 +17,17 @@
             ConfigFolder = "LouisHubUI",
             AutoSave = true,
             ToggleKey = Enum.KeyCode.RightShift,
+
+            -- Built-in tabs are created automatically in the UI Library
+            -- group at the bottom: Dashboard, Playground, Community,
+            -- Server, Universal, and Settings.
+            -- BuiltInTabs = false, -- disable all built-in tabs
+            -- BuiltInTabs = { Playground = false, Community = false },
+            -- BuiltInGroupName = "UI Library",
         })
-        Window:CreateMainPages() -- Dashboard, Playground, Community
-        local Tab = Window:CreateTab("Main", "home")
+
+        local ScriptGroup = Window:TabGroup("Main")
+        local Tab = ScriptGroup:Tab("Home", "home")
         local Section = Tab:CreateSection("Controls")
         Section:CreateToggle({
             Name = "Example Toggle",
@@ -27,9 +35,9 @@
             Flag = "ExampleToggle",
             Callback = function(value) print(value) end,
         })
-        Window:CreateServerTab()
-        Window:CreateUniversalTab()
-        Window:CreateSettingsTab()
+
+        -- Optional direct access; manual Create...Tab calls are idempotent.
+        local SettingsTab = Window.BuiltInTabs.Settings
 
     Demo:
         Library:Demo()
@@ -48,7 +56,7 @@ local Mouse = LocalPlayer:GetMouse()
 
 local Library = {
     Name = "LouisHub UI",
-    Version = "3.5.0",
+    Version = "3.7.0",
     Flags = {},
     Windows = {},
     CurrentThemeName = "Mac Dark",
@@ -56,7 +64,7 @@ local Library = {
     AccentOverride = nil,
     Debug = false,
     Settings = {
-        SettingsVersion = 32,
+        SettingsVersion = 33,
         Material = "Glass",
         DisplayMode = "Auto",
         Language = "Indonesia",
@@ -222,7 +230,15 @@ local IconAssets = {
     search = 6031154871, info = 6026568227, warning = 6022668916, dangerous = 6022668916,
     game = 6034227061, esports = 6034227061,
     playground = 6022668955, components = 6022668955, community = 6034287594, people = 6034287594,
-    sparkles = 6031068423, book = 6031302932, heartCommunity = 6023426974,
+    sparkles = 6031068423, book = 6031302932, heartcommunity = 6023426974,
+    library = 6031302932, ["ui library"] = 6031302932, changelog = 6031302932,
+    history = 6031302932, ["library changelog"] = 6031302932,
+    ["script changelog"] = 6022668955, ["community library"] = 6034287594,
+    ["community script"] = 6022668955, language = 6034287522,
+    appearance = 6031734877, overlay = 6031075931, general = 6031280882,
+    about = 6026568227, news = 6026568227, contributors = 6034287594,
+    guidelines = 6031302932, faq = 6026568227, links = 6034287522,
+    chevron = 6031091002, expand = 6031091002, check = 6031094667,
 }
 local function ResolveIcon(icon, fallbackName)
     if icon ~= nil and tostring(icon) ~= "" then
@@ -234,9 +250,17 @@ local function ResolveIcon(icon, fallbackName)
         if id then return "rbxassetid://" .. tostring(id) end
     end
     local name = string.lower(tostring(fallbackName or ""))
+    local exact = IconAssets[name]
+    if exact then return "rbxassetid://" .. tostring(exact) end
+    -- Longest key wins, so "Community Script" resolves to the script icon
+    -- and "Library Changelog" to the library icon, never at random.
+    local bestKey, bestId = nil, nil
     for key, id in pairs(IconAssets) do
-        if name:find(key, 1, true) then return "rbxassetid://" .. tostring(id) end
+        if name:find(key, 1, true) and (not bestKey or #key > #bestKey) then
+            bestKey, bestId = key, id
+        end
     end
+    if bestId then return "rbxassetid://" .. tostring(bestId) end
     return "rbxassetid://" .. tostring(IconAssets.dashboard)
 end
 Library.Icons = IconAssets
@@ -273,11 +297,24 @@ local Translations = {
     ["Enabled"] = "Aktif", ["Send Notification"] = "Kirim Notifikasi",
     ["Open Dialog"] = "Buka Dialog", ["Menu Key"] = "Tombol Menu",
     ["Server"] = "Server", ["Camera"] = "Kamera", ["Graphics"] = "Grafis", ["Utility"] = "Utilitas",
-    ["Dashboard"] = "Dashboard", ["Playground"] = "Playground", ["Community"] = "Komunitas",
+    ["Dashboard"] = "Dashboard", ["Playground"] = "Playground", ["Community"] = "Community",
     ["MAIN PAGES"] = "HALAMAN UTAMA", ["SHOWCASE"] = "SHOWCASE",
     ["All"] = "Semua", ["Clear"] = "Bersihkan", ["Cancel"] = "Batal", ["Confirm"] = "Konfirmasi",
     ["Close"] = "Tutup", ["None selected"] = "Tidak ada dipilih", ["Select..."] = "Pilih...",
     ["No options found"] = "Opsi tidak ditemukan", ["MAIN"] = "UTAMA", ["PLAYER"] = "PEMAIN", ["MENU"] = "MENU",
+    ["UI LIBRARY"] = "UI LIBRARY", ["Controls"] = "Kontrol",
+    ["Overview"] = "Ringkasan", ["Latest Update"] = "Update Terbaru",
+    ["Quick Navigation"] = "Navigasi Cepat", ["Featured Features"] = "Fitur Unggulan",
+    ["Changelog"] = "Catatan Perubahan", ["Library Information"] = "Informasi Library",
+    ["Current Session"] = "Sesi Saat Ini", ["Component Lab"] = "Lab Komponen",
+    ["Component Explorer"] = "Penjelajah Komponen", ["Live Preview"] = "Pratinjau Langsung",
+    ["Inspector"] = "Inspektor", ["Example Code"] = "Contoh Kode",
+    ["Community Hub"] = "Hub Komunitas", ["News and Updates"] = "Berita dan Update",
+    ["Contributors"] = "Kontributor", ["Community Guidelines"] = "Panduan Komunitas",
+    ["Frequently Asked Questions"] = "Pertanyaan Umum", ["Social Links"] = "Tautan Sosial",
+    ["Project and Developer"] = "Proyek dan Developer", ["Current Server"] = "Server Saat Ini",
+    ["Browser Controls"] = "Kontrol Browser", ["Quick Join"] = "Gabung Cepat",
+    ["Public Servers"] = "Server Publik",
 }
 local function NormalizeLanguage(name)
     local text = string.lower(tostring(name or "Indonesia"))
@@ -291,12 +328,30 @@ local function LocalizeString(text)
     end
     return text
 end
+local ReverseTranslations = {}
+for source, translated in pairs(Translations) do
+    if translated ~= source and not ReverseTranslations[translated] then
+        ReverseTranslations[translated] = source
+    end
+end
+local function SearchAliases(text)
+    text = tostring(text or "")
+    local parts = { text }
+    if Translations[text] and Translations[text] ~= text then
+        table.insert(parts, Translations[text])
+    end
+    if ReverseTranslations[text] and ReverseTranslations[text] ~= text then
+        table.insert(parts, ReverseTranslations[text])
+    end
+    return string.lower(table.concat(parts, " "))
+end
 local function RegisterLocalized(object, prop, source)
     source = tostring(source or "")
-    if not Translations[source] then return object end
-    table.insert(Library._localized, { Object = object, Prop = prop, Source = source })
+    if not Translations[source] then return nil end
+    local entry = { Object = object, Prop = prop, Source = source }
+    table.insert(Library._localized, entry)
     pcall(function() object[prop] = LocalizeString(source) end)
-    return object
+    return entry
 end
 local function ApplyLocalization()
     for index = #Library._localized, 1, -1 do
@@ -320,6 +375,7 @@ function Library:SetLanguage(name, silent)
 end
 function Library:GetLanguage() return NormalizeLanguage(Library.Settings.Language) end
 Library.Localize = LocalizeString
+Library._SearchAliases = SearchAliases
 
 
 local Fonts = {
@@ -2307,6 +2363,10 @@ local function MakeController(tab, item, options, getValue, setValue)
         Flag = options.Flag,
         _tab = tab, _item = item, _changed = {},
     }
+    item.SearchText = string.lower(tostring(item.SearchText or "") .. " " .. SearchAliases(controller.Name))
+    if item.NameLabel and item.NameLabel.Text == controller.Name then
+        item._nameLocalizedEntry = RegisterLocalized(item.NameLabel, "Text", controller.Name)
+    end
     function controller:GetValue() return getValue() end
     controller.Get = controller.GetValue
     function controller:Set(value, ignoreSave, ignoreCallback)
@@ -2335,8 +2395,17 @@ local function MakeController(tab, item, options, getValue, setValue)
     end
     function controller:SetName(name)
         controller.Name = tostring(name)
-        if item.NameLabel then item.NameLabel.Text = controller.Name end
-        item.SearchText = string.lower(controller.Name .. " " .. (item.SearchExtra or ""))
+        if item.NameLabel then
+            if item._nameLocalizedEntry then
+                item._nameLocalizedEntry.Source = controller.Name
+                item.NameLabel.Text = LocalizeString(controller.Name)
+            elseif Translations[controller.Name] then
+                item._nameLocalizedEntry = RegisterLocalized(item.NameLabel, "Text", controller.Name)
+            else
+                item.NameLabel.Text = controller.Name
+            end
+        end
+        item.SearchText = string.lower(SearchAliases(controller.Name) .. " " .. (item.SearchExtra or ""))
         tab.Window:ApplyElementFilter()
     end
     function controller:Destroy()
@@ -2523,6 +2592,11 @@ function Library:CreateWindow(options)
         Columns = Library.Settings.Columns,
         _tabOrder = 0, _firstTab = false, SidebarWidth = sidebarWidth,
         _groups = {}, _traffic = {},
+        BuiltInTabs = {}, BuiltInGroup = nil,
+        _builtInGroup = nil, _builtInGroupName = nil,
+        _builtInConfig = nil, _creatingBuiltInTabs = false,
+        _builtInAutoSelected = false, _hasUserTab = false,
+        _builtInCustomOrder = 1000100,
     }
     table.insert(Library.Windows, Window)
     local function EffectiveCompact()
@@ -2822,7 +2896,7 @@ function Library:CreateWindow(options)
         local visible, total = 0, 0
         for _, section in ipairs(tab._sections or {}) do
             section._visibleChildren = 0
-            section._nameMatches = query ~= "" and string.lower(section.Name):find(query, 1, true) ~= nil
+            section._nameMatches = query ~= "" and SearchAliases(section.Name):find(query, 1, true) ~= nil
         end
         for _, item in ipairs(tab._elements) do
             if not item.Destroyed and not item.IsSectionHeader then
@@ -3165,6 +3239,10 @@ function Library:CreateWindow(options)
         Tween(mainFrame, 0.34, { Position = home })
         Tween(mainScale, 0.34, { Scale = Library.Settings.Scale / 100 })
         Window:ApplyResponsive()
+        if not Window.Minimized and Window.CurrentTab and Window.CurrentTab.Tab
+            and Window.CurrentTab.Tab._EnsureServerLoaded then
+            Window.CurrentTab.Tab:_EnsureServerLoaded()
+        end
         task.delay(0.35, function()
             if Window._openToken == token and Window.IsOpen then
                 mainFrame.Position = home
@@ -3331,7 +3409,14 @@ function Library:CreateWindow(options)
     end
 
     function Window:SelectTab(tabData)
-        if Window.CurrentTab == tabData then return end
+        if not tabData then return end
+        Window._builtInAutoSelected = false
+        if Window.CurrentTab == tabData then
+            if tabData.Tab and tabData.Tab._EnsureServerLoaded then
+                tabData.Tab:_EnsureServerLoaded()
+            end
+            return
+        end
         local oldTab = Window.CurrentTab
         local direction = 1
         if oldTab then
@@ -3361,6 +3446,9 @@ function Library:CreateWindow(options)
         Window:UpdateAllTabsVisual()
         Window:ApplyElementFilter()
         if tabData.Tab and tabData.Tab._QueueLayout then tabData.Tab:_QueueLayout() end
+        if tabData.Tab and tabData.Tab._EnsureServerLoaded then
+            tabData.Tab:_EnsureServerLoaded()
+        end
     end
 
     function Window:GetTab(nameOrTab)
@@ -3369,9 +3457,16 @@ function Library:CreateWindow(options)
             if nameOrTab.Tab then return nameOrTab.Tab end
         end
         local wanted = string.lower(tostring(nameOrTab or ""))
-        for _, tabData in ipairs(Window.Tabs) do
-            if string.lower(tabData.Name) == wanted then
-                return tabData.Tab
+        for pass = 1, 2 do
+            for _, tabData in ipairs(Window.Tabs) do
+                local isBuiltIn = tabData.IsBuiltIn == true
+                if (pass == 1 and not isBuiltIn) or (pass == 2 and isBuiltIn) then
+                    if string.lower(tabData.Name) == wanted
+                        or string.lower(LocalizeString(tabData.Name)) == wanted
+                        or (tabData.BuiltInKey and string.lower(tabData.BuiltInKey) == wanted) then
+                        return tabData.Tab
+                    end
+                end
             end
         end
         return nil
@@ -3386,21 +3481,32 @@ function Library:CreateWindow(options)
         return nil
     end
 
-    function Window:TabGroup(name)
-        if type(name) == "table" then name = name.Name or name.Title or "Group" end
-        Window._tabOrder = Window._tabOrder + 1
+    function Window:TabGroup(name, groupOptions)
+        if type(name) == "table" then
+            groupOptions = groupOptions or name
+            name = name.Name or name.Title or "Group"
+        end
+        groupOptions = type(groupOptions) == "table" and groupOptions or {}
+        local layoutOrder = tonumber(groupOptions.LayoutOrder)
+        if not layoutOrder then
+            Window._tabOrder = Window._tabOrder + 1
+            layoutOrder = Window._tabOrder
+        end
+        local groupName = tostring(name or "Group")
+        local groupText = string.upper(groupName)
+        local labelWidth = clamp(#groupText * 6 + 10, 72, 154)
         local groupFrame = New("Frame", tabContainer, {
             Name = "TabGroup", Size = UDim2.new(1, 0, 0, 22),
             BackgroundTransparency = 1, BorderSizePixel = 0,
-            LayoutOrder = Window._tabOrder, ZIndex = 103,
+            LayoutOrder = layoutOrder, ZIndex = 103,
         })
-        local groupLabel = ElementLabel(groupFrame, string.upper(tostring(name or "Group")),
-            UDim2.new(0, 72, 1, 0), UDim2.new(0, 4, 0, 2), "Bold", 9, "TextDark")
+        local groupLabel = ElementLabel(groupFrame, groupText,
+            UDim2.new(0, labelWidth, 1, 0), UDim2.new(0, 4, 0, 2), "Bold", 9, "TextDark")
         groupLabel.ZIndex = 104
-        RegisterLocalized(groupLabel, "Text", string.upper(tostring(name or "Group")))
+        local groupLocalizedEntry = RegisterLocalized(groupLabel, "Text", groupText)
         local groupLine = New("Frame", groupFrame, {
-            Name = "GroupDivider", Size = UDim2.new(1, -84, 0, 1),
-            Position = UDim2.new(0, 80, 0.5, 1),
+            Name = "GroupDivider", Size = UDim2.new(1, -(labelWidth + 16), 0, 1),
+            Position = UDim2.new(0, labelWidth + 8, 0.5, 1),
             BorderSizePixel = 0, ZIndex = 103,
         })
         RegisterThemeable(groupLine, {
@@ -3408,12 +3514,29 @@ function Library:CreateWindow(options)
             BackgroundTransparency = function() return 0.6 end,
         })
         local group = {
-            Name = tostring(name or "Group"), Window = Window,
+            Name = groupName, Window = Window,
             Frame = groupFrame, Label = groupLabel, Divider = groupLine,
+            LayoutOrder = layoutOrder,
+            IsBuiltIn = groupOptions.BuiltIn == true,
+            BuiltInKey = groupOptions.BuiltInKey,
+            _localizedEntry = groupLocalizedEntry,
         }
-        table.insert(Window._groups, group)
-        function group:Tab(tabName, icon)
-            return Window:CreateTab(tabName, icon)
+        local groupInsertAt = #Window._groups + 1
+        for index, existingGroup in ipairs(Window._groups) do
+            if (existingGroup.LayoutOrder or index) > layoutOrder then
+                groupInsertAt = index
+                break
+            end
+        end
+        table.insert(Window._groups, groupInsertAt, group)
+        function group:Tab(tabName, icon, tabOptions)
+            tabOptions = type(tabOptions) == "table" and tabOptions or {}
+            if group.IsBuiltIn and not tabOptions.LayoutOrder and not tabOptions.BuiltInKey then
+                Window._builtInCustomOrder = Window._builtInCustomOrder + 1
+                tabOptions.LayoutOrder = Window._builtInCustomOrder
+                tabOptions.InBuiltInGroup = true
+            end
+            return Window:CreateTab(tabName, icon, tabOptions)
         end
         group.CreateTab = group.Tab
         group.AddTab = group.Tab
@@ -3423,14 +3546,30 @@ function Library:CreateWindow(options)
     Window.CreateTabGroup = Window.TabGroup
     Window.AddTabGroup = Window.TabGroup
 
-    function Window:CreateTab(name, icon)
+    function Window:CreateTab(name, icon, tabOptions)
+        if type(icon) == "table" and tabOptions == nil then
+            tabOptions = icon
+            icon = tabOptions.Icon
+        end
+        tabOptions = type(tabOptions) == "table" and tabOptions or {}
         if type(name) == "table" then
-            icon = name.Icon
+            for key, value in pairs(name) do
+                if tabOptions[key] == nil then tabOptions[key] = value end
+            end
+            icon = icon or name.Icon
             name = name.Name or "Tab"
         end
-        Window._tabOrder = Window._tabOrder + 1
+        local builtInKey = tabOptions.BuiltInKey
+        local layoutOrder = tonumber(tabOptions.LayoutOrder)
+        if not layoutOrder then
+            Window._tabOrder = Window._tabOrder + 1
+            layoutOrder = Window._tabOrder
+        end
         local Tab = {
             Name = tostring(name or "Tab"), Window = Window,
+            IsBuiltIn = builtInKey ~= nil, BuiltInKey = builtInKey,
+            InBuiltInGroup = builtInKey ~= nil or tabOptions.InBuiltInGroup == true,
+            LayoutOrder = layoutOrder,
             Columns = clamp(math.floor(tonumber(Window.Columns) or 2), 1, 4),
             _elements = {}, _sections = {}, _flow = {}, _order = 0,
             _pendingSection = nil, _autoCount = 0,
@@ -3605,7 +3744,7 @@ function Library:CreateWindow(options)
             Size = layout == "Top" and UDim2.new(0, EffectiveCompact() and 104 or 122, 1, 0)
                 or UDim2.new(1, 0, 0, EffectiveCompact() and 32 or 38),
             Text = "", AutoButtonColor = false, BorderSizePixel = 0,
-            LayoutOrder = Window._tabOrder, ClipsDescendants = true, ZIndex = 104,
+            LayoutOrder = layoutOrder, ClipsDescendants = true, ZIndex = 104,
         })
         AddCorner(tabButton, UI.Radius)
         AddGlass(tabButton, 118, 0.94)
@@ -3636,6 +3775,7 @@ function Library:CreateWindow(options)
         local tabLabel = ElementLabel(tabButton, Tab.Name,
             UDim2.new(1, -46, 1, 0), UDim2.new(0, 38, 0, 0), "Bold", 12, "TextSecondary")
         tabLabel.ZIndex = 120
+        RegisterLocalized(tabLabel, "Text", Tab.Name)
         local tabDivider = New("Frame", tabButton, {
             Name = "TabDivider", Size = UDim2.new(1, -24, 0, 1),
             Position = UDim2.new(0, 12, 1, -1),
@@ -3653,9 +3793,18 @@ function Library:CreateWindow(options)
             Name = Tab.Name, Button = tabButton, Label = tabLabel,
             IconImage = iconImage, IconBg = iconBg, Divider = tabDivider,
             Stroke = tabStroke, Indicator = indicator, Frame = tabContent, Tab = Tab,
+            LayoutOrder = layoutOrder, IsBuiltIn = Tab.IsBuiltIn,
+            BuiltInKey = builtInKey, InBuiltInGroup = Tab.InBuiltInGroup,
         }
         Tab._data = tabData
-        table.insert(Window.Tabs, tabData)
+        local tabInsertAt = #Window.Tabs + 1
+        for index, existingTab in ipairs(Window.Tabs) do
+            if (existingTab.LayoutOrder or index) > layoutOrder then
+                tabInsertAt = index
+                break
+            end
+        end
+        table.insert(Window.Tabs, tabInsertAt, tabData)
         tabButton.MouseButton1Click:Connect(function()
             Window:SelectTab(tabData)
         end)
@@ -3977,12 +4126,38 @@ function Library:CreateWindow(options)
 
         if Library._AttachTabComponents then Library._AttachTabComponents(Tab) end
 
+        local shouldFocusFirstUserTab = not Tab.IsBuiltIn
+            and not Window._hasUserTab
+            and Window._builtInAutoSelected
+            and Window.CurrentTab ~= nil
+            and Window.CurrentTab ~= tabData
+        if not Tab.IsBuiltIn then Window._hasUserTab = true end
         if not Window._firstTab then
             Window._firstTab = true
             Window.CurrentTab = tabData
             tabContent.Visible = true
+            if Tab.IsBuiltIn and Window._creatingBuiltInTabs then
+                Window._builtInAutoSelected = true
+            end
             Window:UpdateAllTabsVisual()
             Window:ApplyElementFilter()
+        elseif shouldFocusFirstUserTab then
+            Window._builtInAutoSelected = false
+            if Window.IsOpen and not Window.Minimized then
+                Window:SelectTab(tabData)
+            else
+                local oldTab = Window.CurrentTab
+                if oldTab and oldTab.Frame then
+                    oldTab.Frame.Visible = false
+                    oldTab.Frame.Position = UDim2.new(0, 8, 0, 54)
+                end
+                tabContent.Position = UDim2.new(0, 8, 0, 54)
+                tabContent.Visible = true
+                Window.CurrentTab = tabData
+                Window:UpdateAllTabsVisual()
+                Window:ApplyElementFilter()
+                Tab:_QueueLayout()
+            end
         end
         return Tab
     end
@@ -3997,6 +4172,11 @@ function Library:CreateWindow(options)
     RefreshNotifyHolder()
     if Library.Settings.Watermark then Library:Watermark(Window.Name) end
     if Library.Settings.KeybindList then Library:KeybindList() end
+
+    -- Attach built-in constructors and create the UI Library group before
+    -- loading finishes, so OnLoaded and the first user tab see final state.
+    if Library._AttachWindowMethods then Library._AttachWindowMethods(Window) end
+    if Library._CreateBuiltInTabs then Library._CreateBuiltInTabs(Window, options) end
 
     if options.Loading ~= false then
         -- Welcome loading screen: greeting first, progress second.
@@ -4159,7 +4339,6 @@ function Library:CreateWindow(options)
         SafeCallback(options.OnLoaded, Window)
     end
 
-    if Library._AttachWindowMethods then Library._AttachWindowMethods(Window) end
     Library:SetTheme(Library.CurrentThemeName, true)
     return Window
 end
@@ -4294,8 +4473,10 @@ local function CreateButtonRow(Tab, ...)
     local options = Normalize({ "Buttons" }, ...)
     options.Name = options.Name or "Buttons"
     local buttons = options.Buttons or {}
-    local search = options.Name
-    for _, button in ipairs(buttons) do search = search .. " " .. tostring(button.Name or button[1] or "") end
+    local search = SearchAliases(options.Name)
+    for _, button in ipairs(buttons) do
+        search = search .. " " .. SearchAliases(button.Name or button[1] or "")
+    end
     local frame, stroke, scale, item = Tab:_MakeElement("Frame", 46, search, "ButtonRow", options)
     Tab:_Hover(frame, stroke, scale)
     local count = math.max(1, #buttons)
@@ -4327,6 +4508,7 @@ local function CreateButtonRow(Tab, ...)
                 TextColor3 = "TextPrimary",
             })
         end
+        RegisterLocalized(button, "Text", tostring(name))
         local buttonScale = AddScale(button)
         AddHover(button, buttonScale, 1.04)
         AddPress(button, buttonScale)
@@ -5662,14 +5844,114 @@ function Library._AttachTabComponents(Tab)
     Tab.ColourPicker = CreateColorPicker
 end
 
+
+-- ============================================================
+-- Built-in UI Library group infrastructure
+-- ============================================================
+local BuiltInTabKeys = {
+    "Dashboard", "Playground", "Community", "Server", "Universal", "Settings",
+}
+local BuiltInTabOrder = {
+    Dashboard = 1000001,
+    Playground = 1000002,
+    Community = 1000003,
+    Server = 1000004,
+    Universal = 1000005,
+    Settings = 1000006,
+}
+local BuiltInTabFields = {
+    Dashboard = "_dashboardTab",
+    Playground = "_playgroundTab",
+    Community = "_communityTab",
+    Server = "_serverTab",
+    Universal = "_universalTab",
+    Settings = "_settingsTab",
+}
+
+local function RenameBuiltInGroup(Window, group, groupName)
+    groupName = tostring(groupName or "")
+    if groupName == "" or group.Name == groupName then return group end
+    group.Name = groupName
+    Window._builtInGroupName = groupName
+    local groupText = string.upper(groupName)
+    local labelWidth = clamp(#groupText * 6 + 10, 72, 154)
+    if group.Label then
+        group.Label.Size = UDim2.new(0, labelWidth, 1, 0)
+        if group._localizedEntry then
+            group._localizedEntry.Source = groupText
+            group.Label.Text = LocalizeString(groupText)
+        elseif Translations[groupText] then
+            group._localizedEntry = RegisterLocalized(group.Label, "Text", groupText)
+        else
+            group.Label.Text = groupText
+        end
+    end
+    if group.Divider then
+        group.Divider.Size = UDim2.new(1, -(labelWidth + 16), 0, 1)
+        group.Divider.Position = UDim2.new(0, labelWidth + 8, 0.5, 1)
+    end
+    return group
+end
+
+local function EnsureBuiltInGroup(Window, groupName)
+    if Window._builtInGroup then
+        if groupName then RenameBuiltInGroup(Window, Window._builtInGroup, groupName) end
+        Window.BuiltInGroup = Window._builtInGroup
+        return Window._builtInGroup
+    end
+    local group = Window:TabGroup({
+        Name = groupName or Window._builtInGroupName or "UI Library",
+        LayoutOrder = 1000000,
+        BuiltIn = true,
+        BuiltInKey = "Group",
+    })
+    Window._builtInGroup = group
+    Window.BuiltInGroup = group
+    Window._builtInGroupName = group.Name
+    return group
+end
+
+local function RegisterBuiltInTab(Window, key, Tab)
+    Window.BuiltInTabs = Window.BuiltInTabs or {}
+    Window.BuiltInTabs[key] = Tab
+    local field = BuiltInTabFields[key]
+    if field then Window[field] = Tab end
+    return Tab
+end
+
+local function ExistingBuiltInTab(Window, key, options)
+    options = type(options) == "table" and options or {}
+    local field = BuiltInTabFields[key]
+    local Tab = (Window.BuiltInTabs and Window.BuiltInTabs[key]) or (field and Window[field])
+    if not Tab then return nil end
+    EnsureBuiltInGroup(Window, options.GroupName or options.BuiltInGroupName)
+    return RegisterBuiltInTab(Window, key, Tab)
+end
+
+local function IsBuiltInDisabled(Window, key)
+    local config = Window._builtInConfig
+    return config ~= nil and config.Enabled ~= nil and config.Enabled[key] == false
+end
+
+local function CreateBuiltInTabShell(Window, key, options, defaultName, defaultIcon)
+    options = type(options) == "table" and options or {}
+    EnsureBuiltInGroup(Window, options.GroupName or options.BuiltInGroupName)
+    local Tab = Window:CreateTab(options.Name or defaultName, options.Icon or defaultIcon, {
+        BuiltInKey = key,
+        LayoutOrder = BuiltInTabOrder[key],
+        InBuiltInGroup = true,
+    })
+    return RegisterBuiltInTab(Window, key, Tab)
+end
+
 -- ============================================================
 -- Built-in Settings tab
 -- ============================================================
 local function CreateSettingsTab(Window, options)
     options = options or {}
-    if Window._settingsTab then return Window._settingsTab end
-    local Tab = Window:CreateTab(options.Name or "Settings", options.Icon or "settings")
-    Window._settingsTab = Tab
+    local existingTab = ExistingBuiltInTab(Window, "Settings", options)
+    if existingTab then return existingTab end
+    local Tab = CreateBuiltInTabShell(Window, "Settings", options, "Settings", "settings")
 
     local appearance = Tab:CreateSection("Appearance")
     appearance:CreateDropdown({
@@ -6014,7 +6296,7 @@ local function CreateSettingsTab(Window, options)
     local about = Tab:CreateSection("About")
     about:CreateParagraph({
         Title = "LouisHub UI v" .. Library.Version,
-        Content = tostring(#Library:GetThemes()) .. " themes • dashboard • component playground • community • config profiles • server browser • searchable dropdowns • keybinds • color picker • watermark • notifications • universal utilities.",
+        Content = tostring(#Library:GetThemes()) .. " themes • UI Library group • dashboard • component playground • community • config profiles • lazy server browser • searchable dropdowns • keybinds • color picker • watermark • notifications • universal utilities.",
     })
     about:CreateButton({
         Name = "Reset UI Settings",
@@ -6069,9 +6351,9 @@ end
 -- ============================================================
 local function CreateUniversalTab(Window, options)
     options = options or {}
-    if Window._universalTab then return Window._universalTab end
-    local Tab = Window:CreateTab(options.Name or "Universal", options.Icon or "globe")
-    Window._universalTab = Tab
+    local existingTab = ExistingBuiltInTab(Window, "Universal", options)
+    if existingTab then return existingTab end
+    local Tab = CreateBuiltInTabShell(Window, "Universal", options, "Universal", "globe")
 
     local function Character()
         return LocalPlayer.Character
@@ -6385,10 +6667,17 @@ end
 -- ============================================================
 local function CreateServerTab(Window, options)
     options = options or {}
-    if Window._serverTab then return Window._serverTab end
+    local existingTab = ExistingBuiltInTab(Window, "Server", options)
+    if existingTab then
+        local shouldLoad = options.AutoLoad == true
+            or (options.AutoLoad == nil and not options._BuiltInBatch)
+        if shouldLoad and existingTab._EnsureServerLoaded then
+            existingTab:_EnsureServerLoaded()
+        end
+        return existingTab
+    end
 
-    local Tab = Window:CreateTab(options.Name or "Server", options.Icon or "server")
-    Window._serverTab = Tab
+    local Tab = CreateBuiltInTabShell(Window, "Server", options, "Server", "server")
     local serverGui = GetMainGui()
 
     local sortOptions = { "Fewest Players", "Most Players", "Lowest Ping", "Highest FPS" }
@@ -6417,6 +6706,9 @@ local function CreateServerTab(Window, options)
         PreviousCursor = nil,
         CursorStack = {},
         Loading = false,
+        Loaded = false,
+        LoadRequested = false,
+        FetchEnabled = options.AutoLoad ~= false,
         Joining = false,
         RequestId = 0,
         AutoToken = 0,
@@ -6786,6 +7078,7 @@ local function CreateServerTab(Window, options)
                 and serverGui and serverGui.Parent and Window._serverTab == Tab do
                 task.wait(state.RefreshInterval)
                 if state.AutoRefresh and token == state.AutoToken
+                    and (state.Loaded or state.LoadRequested)
                     and serverGui and serverGui.Parent and Window._serverTab == Tab then
                     RefreshServers(false, true)
                 end
@@ -6938,6 +7231,8 @@ local function CreateServerTab(Window, options)
     end
 
     RefreshServers = function(resetPage, silentError, cursorOverride, pageOverride)
+        if not state.FetchEnabled then return false end
+        state.LoadRequested = true
         local cursor = cursorOverride
         local page = pageOverride or state.Page
         if resetPage then
@@ -6964,6 +7259,8 @@ local function CreateServerTab(Window, options)
             if requestId ~= state.RequestId then return end
             state.Loading = false
             if not data then
+                state.Loaded = false
+                state.LoadRequested = false
                 ClearRows()
                 AddRowLabel("Gagal load server. Klik Refresh untuk coba lagi.")
                 statusPara:SetContent(ErrorText(err))
@@ -6974,6 +7271,8 @@ local function CreateServerTab(Window, options)
                 return
             end
             state.Servers = data.data or {}
+            state.Loaded = true
+            state.LoadRequested = true
             state.CurrentCursor = cursor
             state.NextCursor = data.nextPageCursor
             state.PreviousCursor = data.previousPageCursor
@@ -6984,7 +7283,15 @@ local function CreateServerTab(Window, options)
         end)
     end
 
+    function Tab:_EnsureServerLoaded()
+        if state.Loaded or state.Loading or state.LoadRequested then return false end
+        state.FetchEnabled = true
+        state.LoadRequested = true
+        RefreshServers(true)
+        return true
+    end
     function Tab:RefreshServers()
+        state.FetchEnabled = true
         RefreshServers(true)
     end
     function Tab:JoinServer(server)
@@ -7021,6 +7328,7 @@ local function CreateServerTab(Window, options)
     end)
     if state.AutoRefresh then StartAutoRefresh() end
     if options.AutoLoad ~= false then
+        state.LoadRequested = true
         task.defer(function() RefreshServers(true) end)
     end
     return Tab
@@ -7030,7 +7338,7 @@ end
 -- ============================================================
 -- Built-in main pages: Dashboard, Playground, Community
 -- ============================================================
-local CreateDashboardTab, CreatePlaygroundTab, CreateCommunityTab, CreateMainPages
+local CreateDashboardTab, CreatePlaygroundTab, CreateCommunityTab, CreateMainPages, CreateLibraryTabs
 
 local function PageOptions(options)
     return type(options) == "table" and options or {}
@@ -7066,6 +7374,14 @@ end
 
 local function NavigateToPage(Window, name)
     local tab = Window:GetTab(name)
+    if not tab and IsBuiltInDisabled(Window, name) then
+        Library:Notify({
+            Title = "Navigation",
+            Content = "Halaman " .. tostring(name) .. " dinonaktifkan lewat BuiltInTabs.",
+            Type = "Warning",
+        })
+        return nil
+    end
     if not tab then
         if name == "Dashboard" then
             tab = CreateDashboardTab(Window)
@@ -7095,10 +7411,10 @@ end
 
 CreateDashboardTab = function(Window, options)
     options = PageOptions(options)
-    if Window._dashboardTab then return Window._dashboardTab end
+    local existingTab = ExistingBuiltInTab(Window, "Dashboard", options)
+    if existingTab then return existingTab end
 
-    local Tab = Window:CreateTab(options.Name or "Dashboard", options.Icon or "dashboard")
-    Window._dashboardTab = Tab
+    local Tab = CreateBuiltInTabShell(Window, "Dashboard", options, "Dashboard", "dashboard")
 
     local displayName = PageText(options.DisplayName, LocalPlayer.DisplayName or LocalPlayer.Name)
     local welcomeTitle = PageText(options.WelcomeTitle, "Selamat datang, " .. displayName)
@@ -7108,9 +7424,23 @@ CreateDashboardTab = function(Window, options)
         .. "Mulai dari shortcut di bawah atau jelajahi fitur unggulan versi ini.")
     local updateTitle = PageText(options.UpdateTitle, "Update Terbaru v" .. Library.Version)
     local updateContent = PageText(options.UpdateContent,
-        "Dashboard, Playground, dan Community sekarang jadi halaman utama yang saling terhubung. "
-        .. "Playground punya katalog komponen, pencarian, live preview, inspector, event log, dan copy code.")
+        "Dashboard, Playground, Community, Server, Universal, dan Settings sekarang otomatis dibuat "
+        .. "di grup UI Library paling bawah. Tab script kamu tetap di atas dan tab pertamamu langsung jadi fokus.")
     local changelog = PageArray(options.Changelog, {
+        {
+            Version = "v3.7.0",
+            Title = "Auto UI Library",
+            Summary = "Enam tab bawaan otomatis di grup paling bawah",
+            Content = "CreateWindow sekarang otomatis membuat Dashboard, Playground, Community, Server, Universal, "
+                .. "dan Settings di grup UI Library. Gunakan BuiltInTabs = false untuk mematikan semuanya, "
+                .. "atau tabel seperti { Playground = false } untuk mematikan sebagian. Server baru fetch saat pertama dibuka.",
+        },
+        {
+            Version = "v3.6.0",
+            Title = "Polish dan Stabilitas",
+            Summary = "Perbaikan layout, config, dan komponen",
+            Content = "Penyempurnaan tampilan, layout responsif, config profile, pencarian, dan stabilitas komponen interaktif.",
+        },
         {
             Version = "v3.5.0",
             Title = "Main Pages",
@@ -7145,7 +7475,7 @@ CreateDashboardTab = function(Window, options)
     local stats = PageArray(options.Stats, {
         { Title = "VERSION", Value = Library.Version, Sub = "LouisHub UI" },
         { Title = "THEMES", Value = tostring(#Library:GetThemes()), Sub = "built-in themes" },
-        { Title = "PAGES", Value = "3", Sub = "dashboard suite" },
+        { Title = "PAGES", Value = "6", Sub = "UI Library tabs" },
         { Title = "STATUS", Value = "Stable", Sub = Library.Settings.Material .. " material" },
     })
 
@@ -7267,7 +7597,7 @@ CreateDashboardTab = function(Window, options)
         Buttons = {
             { Name = "Copy Version", Callback = function() CopyPageText(Library.Version, "Version") end },
             { Name = "Copy Example", Primary = true, Callback = function()
-                CopyPageText("Window:CreateMainPages()\nWindow:CreateServerTab()\nWindow:CreateUniversalTab()\nWindow:CreateSettingsTab()", "Example code")
+                CopyPageText("-- Built-in tabs otomatis ada di grup UI Library\nlocal Main = Window:TabGroup(\"Main\")\nlocal Home = Main:Tab(\"Home\", \"home\")", "Example code")
             end },
             { Name = "Settings", Callback = function() NavigateToPage(Window, "Settings") end },
         },
@@ -7290,10 +7620,10 @@ end
 
 CreatePlaygroundTab = function(Window, options)
     options = PageOptions(options)
-    if Window._playgroundTab then return Window._playgroundTab end
+    local existingTab = ExistingBuiltInTab(Window, "Playground", options)
+    if existingTab then return existingTab end
 
-    local Tab = Window:CreateTab(options.Name or "Playground", options.Icon or "playground")
-    Window._playgroundTab = Tab
+    local Tab = CreateBuiltInTabShell(Window, "Playground", options, "Playground", "playground")
 
     local definitions = {
         { Id = "Button", Name = "Button", Category = "Actions", PreviewName = "Launch Action", Description = "Trigger callback dari satu klik" },
@@ -7703,7 +8033,7 @@ CreatePlaygroundTab = function(Window, options)
                 CopyPageText(
                     'local Library = loadstring(game:HttpGet("YOUR_RAW_URL"))()\n'
                     .. 'local Window = Library:CreateWindow({ Name = "Louis Hub", Theme = "Mac Dark" })\n'
-                    .. 'Window:CreateMainPages()\n'
+                    .. '-- Dashboard, Playground, Community, Server, Universal, Settings otomatis ada di grup UI Library\n'
                     .. 'local Tab = Window:CreateTab("Main", "home")\n'
                     .. 'local Section = Tab:CreateSection("Controls")\n\n'
                     .. CodeFor(definition),
@@ -7799,20 +8129,20 @@ end
 
 CreateCommunityTab = function(Window, options)
     options = PageOptions(options)
-    if Window._communityTab then return Window._communityTab end
+    local existingTab = ExistingBuiltInTab(Window, "Community", options)
+    if existingTab then return existingTab end
 
-    local Tab = Window:CreateTab(options.Name or "Community", options.Icon or "community")
-    Window._communityTab = Tab
+    local Tab = CreateBuiltInTabShell(Window, "Community", options, "Community", "community")
 
     local announcement = PageText(options.Announcement,
         "Selamat datang di Community Hub. Di sini kamu bisa melihat pengumuman, berita terbaru, "
         .. "kontributor, panduan penggunaan, FAQ, dan tautan resmi proyek.")
     local news = PageArray(options.News, {
         {
-            Title = "Main Pages Resmi Rilis",
-            Description = "Dashboard, Playground, dan Community sekarang terintegrasi",
-            Content = "LouisHub UI v" .. Library.Version .. " menghadirkan tiga halaman utama: Dashboard untuk ringkasan, "
-                .. "Playground untuk mencoba komponen, dan Community untuk informasi proyek.",
+            Title = "UI Library Otomatis",
+            Description = "Enam tab bawaan langsung dibuat di grup paling bawah",
+            Content = "LouisHub UI v" .. Library.Version .. " otomatis membuat Dashboard, Playground, Community, "
+                .. "Server, Universal, dan Settings di grup UI Library. Tab script kamu tetap berada di atasnya.",
         },
         {
             Title = "Server Browser",
@@ -7839,7 +8169,7 @@ CreateCommunityTab = function(Window, options)
     local faq = PageArray(options.FAQ, {
         {
             Question = "Bagaimana cara membuka Dashboard?",
-            Answer = "Panggil Window:CreateMainPages() setelah CreateWindow, atau Window:CreateDashboardTab() untuk Dashboard saja.",
+            Answer = "Dashboard otomatis dibuat di grup UI Library setelah CreateWindow. Kalau BuiltInTabs dimatikan, panggil Window:CreateDashboardTab() atau Window:CreateLibraryTabs().",
         },
         {
             Question = "Bagaimana cara mencoba komponen?",
@@ -8000,22 +8330,139 @@ end
 
 CreateMainPages = function(Window, options)
     options = PageOptions(options)
-    local existing = {
-        Dashboard = Window._dashboardTab,
-        Playground = Window._playgroundTab,
-        Community = Window._communityTab,
-    }
-    if existing.Dashboard and existing.Playground and existing.Community then
-        return existing
+    EnsureBuiltInGroup(Window, options.GroupName or options.BuiltInGroupName)
+    local function PageTabOptions(value)
+        local tabOptions = type(value) == "table" and value or {}
+        local copy = {}
+        for key, item in pairs(tabOptions) do copy[key] = item end
+        copy._BuiltInBatch = true
+        return copy
     end
-    if options.CreateGroup ~= false then
-        Window:TabGroup(options.GroupName or "Main Pages")
-    end
-    return {
-        Dashboard = CreateDashboardTab(Window, options.Dashboard),
-        Playground = CreatePlaygroundTab(Window, options.Playground),
-        Community = CreateCommunityTab(Window, options.Community),
+    local wasCreatingBuiltInTabs = Window._creatingBuiltInTabs
+    Window._creatingBuiltInTabs = true
+    local pages = {
+        Dashboard = options.Dashboard ~= false
+            and CreateDashboardTab(Window, PageTabOptions(options.Dashboard)) or nil,
+        Playground = options.Playground ~= false
+            and CreatePlaygroundTab(Window, PageTabOptions(options.Playground)) or nil,
+        Community = options.Community ~= false
+            and CreateCommunityTab(Window, PageTabOptions(options.Community)) or nil,
     }
+    Window._creatingBuiltInTabs = wasCreatingBuiltInTabs
+    return pages
+end
+
+local function NormalizeBuiltInConfig(raw, fallbackGroupName)
+    local config = {
+        Enabled = {},
+        Options = {},
+        GroupName = fallbackGroupName,
+    }
+    if raw == false then
+        for _, key in ipairs(BuiltInTabKeys) do
+            config.Enabled[key] = false
+        end
+        return config
+    end
+    if type(raw) ~= "table" then
+        for _, key in ipairs(BuiltInTabKeys) do
+            config.Enabled[key] = true
+        end
+        return config
+    end
+
+    config.GroupName = raw.GroupName or raw.BuiltInGroupName or config.GroupName
+    local isList = false
+    for _, value in ipairs(raw) do
+        if type(value) == "string" then
+            isList = true
+            break
+        end
+    end
+    for _, key in ipairs(BuiltInTabKeys) do
+        local value = raw[key]
+        if value == nil then value = raw[string.lower(key)] end
+        if isList then
+            config.Enabled[key] = false
+        else
+            config.Enabled[key] = value ~= false
+        end
+        if type(value) == "table" then
+            config.Options[key] = value
+        end
+    end
+    if isList then
+        for _, value in ipairs(raw) do
+            if type(value) == "string" then
+                for _, key in ipairs(BuiltInTabKeys) do
+                    if string.lower(value) == string.lower(key) then
+                        config.Enabled[key] = true
+                    end
+                end
+            end
+        end
+    end
+    return config
+end
+
+local function CreateBuiltInTabsFromConfig(Window, config)
+    Window._builtInConfig = config
+    if config.GroupName then Window._builtInGroupName = config.GroupName end
+
+    local anyEnabled = false
+    for _, key in ipairs(BuiltInTabKeys) do
+        if config.Enabled[key] then
+            anyEnabled = true
+            break
+        end
+    end
+    if not anyEnabled then return Window.BuiltInTabs end
+
+    EnsureBuiltInGroup(Window, config.GroupName)
+    local constructors = {
+        Dashboard = CreateDashboardTab,
+        Playground = CreatePlaygroundTab,
+        Community = CreateCommunityTab,
+        Server = CreateServerTab,
+        Universal = CreateUniversalTab,
+        Settings = CreateSettingsTab,
+    }
+    local wasCreatingBuiltInTabs = Window._creatingBuiltInTabs
+    Window._creatingBuiltInTabs = true
+    for _, key in ipairs(BuiltInTabKeys) do
+        if config.Enabled[key] then
+            local tabOptions = {}
+            for optionKey, optionValue in pairs(config.Options[key] or {}) do
+                tabOptions[optionKey] = optionValue
+            end
+            tabOptions._BuiltInBatch = true
+            if key == "Server" and tabOptions.AutoLoad == nil then
+                tabOptions.AutoLoad = false
+            end
+            constructors[key](Window, tabOptions)
+        end
+    end
+    Window._creatingBuiltInTabs = wasCreatingBuiltInTabs
+    return Window.BuiltInTabs
+end
+
+CreateLibraryTabs = function(Window, options)
+    if options == false then return Window.BuiltInTabs end
+    local config = NormalizeBuiltInConfig(options, Window._builtInGroupName)
+    return CreateBuiltInTabsFromConfig(Window, config)
+end
+
+function Library._CreateBuiltInTabs(Window, options)
+    options = type(options) == "table" and options or {}
+    local raw = options.BuiltInTabs
+    if raw == nil then raw = options.BuiltIn end
+    if raw == nil then raw = options.UILibrary end
+    if raw == nil then raw = options.AutoBuiltInTabs end
+    local config = NormalizeBuiltInConfig(
+        raw,
+        options.BuiltInGroupName or options.UILibraryGroupName
+    )
+    return CreateBuiltInTabsFromConfig(Window, config)
 end
 
 function Library._AttachWindowMethods(Window)
@@ -8033,6 +8480,10 @@ function Library._AttachWindowMethods(Window)
     Window.AddCommunityTab = CreateCommunityTab
     Window.CreateMainPages = CreateMainPages
     Window.AddMainPages = CreateMainPages
+    Window.CreateLibraryTabs = CreateLibraryTabs
+    Window.AddLibraryTabs = CreateLibraryTabs
+    Window.CreateBuiltInTabs = CreateLibraryTabs
+    Window.AddBuiltInTabs = CreateLibraryTabs
 end
 
 function Library:Window(options)
@@ -8058,13 +8509,12 @@ function Library:Demo()
         ToggleKey = Enum.KeyCode.RightShift,
     })
 
-    Window:CreateMainPages()
     local mainGroup = Window:TabGroup("Showcase")
     local home = mainGroup:Tab("Home", "home")
     local welcome = home:CreateSection({ Name = "Welcome", Column = "Full" })
     welcome:CreateParagraph({
         Title = "LouisHub UI v" .. Library.Version,
-        Content = "LouisHub UI: Dashboard, Playground, dan Community terintegrasi dengan sidebar, groupbox dua kolom, sub-option inline, SmartBar search, server browser, dan toast notification.",
+        Content = "LouisHub UI: tab Showcase ini berada di atas grup UI Library otomatis yang berisi Dashboard, Playground, Community, Server, Universal, dan Settings.",
     })
     welcome:CreateStatTiles({
         Tiles = {
@@ -8128,12 +8578,9 @@ function Library:Demo()
     character:CreatePlayerDropdown({ Name = "Spectate Player" })
     character:CreateTeamDropdown({ Name = "Team" })
 
-    Window:CreateServerTab()
-    Window:CreateUniversalTab()
-    Window:CreateSettingsTab()
     Library:Notify({
         Title = "LouisHub UI Loaded",
-        Content = "Tekan RightShift untuk toggle window. Mulai dari Dashboard, coba komponen di Playground, lalu cek Community.",
+        Content = "Tekan RightShift untuk toggle window. Tab Showcase langsung jadi fokus; grup UI Library ada di bagian bawah sidebar.",
         Type = "Success",
         Duration = 4,
     })
