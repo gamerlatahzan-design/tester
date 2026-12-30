@@ -1,5 +1,5 @@
 --[[
-    LouisHub UI v3.3.0
+    LouisHub UI v3.5.0
     Single-file Roblox UI library.
 
     Quick start:
@@ -14,10 +14,11 @@
             Columns = 2,
             AnimationStyle = "Flow",
             GradientPalette = "Accent",
-            ConfigFolder = "NovaUI",
+            ConfigFolder = "LouisHubUI",
             AutoSave = true,
             ToggleKey = Enum.KeyCode.RightShift,
         })
+        Window:CreateMainPages() -- Dashboard, Playground, Community
         local Tab = Window:CreateTab("Main", "home")
         local Section = Tab:CreateSection("Controls")
         Section:CreateToggle({
@@ -26,8 +27,9 @@
             Flag = "ExampleToggle",
             Callback = function(value) print(value) end,
         })
-        Window:CreateSettingsTab()
+        Window:CreateServerTab()
         Window:CreateUniversalTab()
+        Window:CreateSettingsTab()
 
     Demo:
         Library:Demo()
@@ -46,7 +48,7 @@ local Mouse = LocalPlayer:GetMouse()
 
 local Library = {
     Name = "LouisHub UI",
-    Version = "3.2.0",
+    Version = "3.5.0",
     Flags = {},
     Windows = {},
     CurrentThemeName = "Mac Dark",
@@ -89,7 +91,7 @@ local Library = {
     _localized = {},
     _gradientTargets = {},
     _visualRefreshers = {},
-    _configFolder = "NovaUI",
+    _configFolder = "LouisHubUI",
     _configName = "default",
     _autoSave = false,
     _saveQueued = false,
@@ -212,13 +214,15 @@ local IconAssets = {
     eye = 6031075931, visual = 6031075931, visuals = 6031075931, visibility = 6031075931,
     combat = 6034989550, aim = 6034989550, target = 6034989550,
     player = 6034287594, players = 6034287594, user = 6034287594, person = 6034287594,
-    universal = 6034287522, globe = 6034287522, world = 6034287522, public = 6034287522,
+    universal = 6034287522, globe = 6034287522, world = 6034287522, public = 6034287522, server = 6034287522, servers = 6034287522,
     movement = 6034754445, run = 6034754445, speed = 6034754445,
     bolt = 6035047381, zap = 6035047381, shield = 6035078889,
     star = 6031068423, heart = 6023426974, favorite = 6023426974,
     folder = 6031302932, script = 6022668955, scripts = 6022668955, code = 6022668955,
     search = 6031154871, info = 6026568227, warning = 6022668916, dangerous = 6022668916,
     game = 6034227061, esports = 6034227061,
+    playground = 6022668955, components = 6022668955, community = 6034287594, people = 6034287594,
+    sparkles = 6031068423, book = 6031302932, heartCommunity = 6023426974,
 }
 local function ResolveIcon(icon, fallbackName)
     if icon ~= nil and tostring(icon) ~= "" then
@@ -269,6 +273,8 @@ local Translations = {
     ["Enabled"] = "Aktif", ["Send Notification"] = "Kirim Notifikasi",
     ["Open Dialog"] = "Buka Dialog", ["Menu Key"] = "Tombol Menu",
     ["Server"] = "Server", ["Camera"] = "Kamera", ["Graphics"] = "Grafis", ["Utility"] = "Utilitas",
+    ["Dashboard"] = "Dashboard", ["Playground"] = "Playground", ["Community"] = "Komunitas",
+    ["MAIN PAGES"] = "HALAMAN UTAMA", ["SHOWCASE"] = "SHOWCASE",
     ["All"] = "Semua", ["Clear"] = "Bersihkan", ["Cancel"] = "Batal", ["Confirm"] = "Konfirmasi",
     ["Close"] = "Tutup", ["None selected"] = "Tidak ada dipilih", ["Select..."] = "Pilih...",
     ["No options found"] = "Opsi tidak ditemukan", ["MAIN"] = "UTAMA", ["PLAYER"] = "PEMAIN", ["MENU"] = "MENU",
@@ -359,11 +365,26 @@ local function RegisterFont(object, weight)
     object.Font = Font(weight)
 end
 
-local function AddCorner(object, radius)
+-- Design tokens: every frame/component uses these exact values.
+local UI = {
+    Radius = 10,          -- elements, tabs, search, inputs
+    RadiusLarge = 14,     -- window, section cards, modal
+    RadiusSmall = 8,      -- inner controls, options, pills
+    RowHeight = 40,       -- button/toggle/dropdown/input/keybind/color
+    Padding = 12,         -- label/control inset inside every element
+    SectionHeader = 38,
+    Gap = 6,
+}
+local function AddCorner(object, radius, fixed)
+    -- Pill shapes (slider track/fill/knob, toggle switch, progress,
+    -- traffic dots) are FIXED round: Corner Radius 0% must never
+    -- flatten them into invisibility.
+    local isFixed = fixed == true or radius >= 90
     local corner = New("UICorner", object, {
-        CornerRadius = UDim.new(0, radius * (Library.Settings.CornerScale / 100)),
+        CornerRadius = UDim.new(0, isFixed and radius
+            or radius * (Library.Settings.CornerScale / 100)),
     })
-    table.insert(Library._corners, { Object = corner, Radius = radius })
+    table.insert(Library._corners, { Object = corner, Radius = radius, Fixed = isFixed })
     return corner
 end
 
@@ -980,7 +1001,8 @@ local function ApplyCornerSettings()
     for index = #Library._corners, 1, -1 do
         local entry = Library._corners[index]
         if entry.Object and entry.Object.Parent then
-            entry.Object.CornerRadius = UDim.new(0, entry.Radius * (Library.Settings.CornerScale / 100))
+            entry.Object.CornerRadius = UDim.new(0, entry.Fixed and entry.Radius
+                or entry.Radius * (Library.Settings.CornerScale / 100))
         else
             table.remove(Library._corners, index)
         end
@@ -1093,41 +1115,95 @@ local function SettingsPath()
     return Library._configFolder .. "/settings.json"
 end
 
-function Library:GetConfigTable()
-    local data = {}
-    for flag, controller in pairs(Library.Flags) do
-        if type(flag) == "string" and not flag:find("^__") and controller.GetValue then
-            data[flag] = SerializeValue(controller:GetValue())
-        end
-    end
-    return data
+-- Config system (pattern shared by Luna / MacLib / Sirius / uwuware /
+-- Drawing menu): one JSON file per profile, a flags registry, an
+-- autoload.txt pointer, and pending values for flags that do not
+-- exist yet when a profile is loaded. Nothing here depends on the
+-- Settings tab UI, so it stays stable even if the UI changes.
+Library._pendingConfig = {}
+Library._configIgnore = {}
+Library._loadingConfig = false
+
+local function EnsureConfigFolders()
+    EnsureFolder(Library._configFolder)
+    EnsureFolder(Library._configFolder .. "/configs")
 end
 
-function Library:ExportConfig()
-    return HttpService:JSONEncode(Library:GetConfigTable())
+local function AutoloadPath()
+    return Library._configFolder .. "/autoload.txt"
+end
+
+local function IsIgnoredFlag(flag)
+    return type(flag) ~= "string" or flag:find("^__") ~= nil
+        or Library._configIgnore[flag] == true
+end
+
+function Library:IgnoreConfigFlag(flag)
+    Library._configIgnore[flag] = true
+end
+
+function Library:GetConfigTable(name)
+    local flags = {}
+    for flag, controller in pairs(Library.Flags) do
+        if not IsIgnoredFlag(flag) and controller.GetValue then
+            local ok, value = pcall(controller.GetValue)
+            if ok then flags[flag] = SerializeValue(value) end
+        end
+    end
+    return {
+        __meta = {
+            Library = "LouisHubUI",
+            Version = Library.Version,
+            Name = SanitizeName(name or Library._configName),
+            SavedAt = os.time(),
+        },
+        Flags = flags,
+    }
+end
+
+function Library:ExportConfig(name)
+    local ok, encoded = pcall(function()
+        return HttpService:JSONEncode(Library:GetConfigTable(name))
+    end)
+    return ok and encoded or "{}"
 end
 
 function Library:ApplyConfigTable(data)
-    if type(data) ~= "table" then
-        return false
+    if type(data) ~= "table" then return false, 0, 0 end
+    -- New format wraps flags; old flat format still loads.
+    local flags = type(data.Flags) == "table" and data.Flags or data
+    local keys = {}
+    for flag in pairs(flags) do
+        if not IsIgnoredFlag(flag) then table.insert(keys, flag) end
     end
-    for flag, value in pairs(data) do
+    table.sort(keys)
+    local applied, pending = 0, 0
+    Library._loadingConfig = true
+    for _, flag in ipairs(keys) do
         local controller = Library.Flags[flag]
         if controller and controller.Set then
-            controller:Set(DeserializeValue(value), true, false)
+            local ok = pcall(function()
+                controller:Set(DeserializeValue(flags[flag]), true, false)
+            end)
+            if ok then applied = applied + 1 end
+        else
+            -- Component not created yet: apply when it registers.
+            Library._pendingConfig[flag] = flags[flag]
+            pending = pending + 1
         end
     end
-    return true
+    Library._loadingConfig = false
+    return true, applied, pending
 end
 
 function Library:ImportConfig(json)
+    if type(json) ~= "string" or json == "" then return false end
     local ok, decoded = pcall(function()
         return HttpService:JSONDecode(json)
     end)
-    if not ok or type(decoded) ~= "table" then
-        return false
-    end
-    return Library:ApplyConfigTable(decoded)
+    if not ok or type(decoded) ~= "table" then return false end
+    local appliedOk = Library:ApplyConfigTable(decoded)
+    return appliedOk
 end
 
 function Library:SaveConfig(name, silent)
@@ -1138,19 +1214,19 @@ function Library:SaveConfig(name, silent)
         end
         return false
     end
-    EnsureFolder(Library._configFolder)
-    EnsureFolder(Library._configFolder .. "/configs")
-    local ok = pcall(function()
-        writefile(ConfigPath(name), Library:ExportConfig())
-    end)
+    EnsureConfigFolders()
+    local encoded = Library:ExportConfig(name)
+    local ok = pcall(function() writefile(ConfigPath(name), encoded) end)
     if ok then
         Library._configName = name
         Library:SaveSettings()
     end
-    if ok and not silent then
-        Library:Notify({ Title = "Config", Content = "Saved profile: " .. name, Type = "Success" })
-    elseif not ok and not silent then
-        Library:Notify({ Title = "Config", Content = "Failed to save profile: " .. name, Type = "Error" })
+    if not silent then
+        Library:Notify({
+            Title = "Config",
+            Content = ok and ("Saved profile: " .. name) or ("Failed to save profile: " .. name),
+            Type = ok and "Success" or "Error",
+        })
     end
     return ok
 end
@@ -1163,9 +1239,7 @@ function Library:LoadConfig(name, silent)
         end
         return false
     end
-    local ok, content = pcall(function()
-        return readfile(ConfigPath(name))
-    end)
+    local ok, content = pcall(function() return readfile(ConfigPath(name)) end)
     if not ok or not Library:ImportConfig(content) then
         if not silent then
             Library:Notify({ Title = "Config", Content = "Failed to load profile: " .. name, Type = "Error" })
@@ -1181,24 +1255,21 @@ function Library:LoadConfig(name, silent)
 end
 
 function Library:ListConfigs()
-    local names = {}
-    if type(listfiles) == "function" then
-        EnsureFolder(Library._configFolder)
-        EnsureFolder(Library._configFolder .. "/configs")
+    local names, seen = {}, {}
+    if type(listfiles) == "function" and HasFS() then
+        EnsureConfigFolders()
         local ok, files = pcall(function()
             return listfiles(Library._configFolder .. "/configs")
         end)
         if ok and type(files) == "table" then
             for _, path in ipairs(files) do
                 local name = tostring(path):match("([^/\\]+)%.json$")
-                if name then
+                if name and not seen[name] then
+                    seen[name] = true
                     table.insert(names, name)
                 end
             end
         end
-    end
-    if #names == 0 then
-        table.insert(names, Library._configName)
     end
     table.sort(names)
     return names
@@ -1213,23 +1284,94 @@ function Library:DeleteConfig(name, silent)
         return false
     end
     local ok = pcall(function()
-        if delfile then
-            delfile(ConfigPath(name))
-        elseif deletefile then
-            deletefile(ConfigPath(name))
-        else
-            error("No delete function")
-        end
+        if delfile then delfile(ConfigPath(name))
+        elseif deletefile then deletefile(ConfigPath(name))
+        else error("No delete function") end
     end)
-    if ok and Library._configName == name then
-        Library._configName = "default"
-        Library:SaveSettings()
+    if ok then
+        if Library:GetAutoload() == name then Library:SetAutoload(nil) end
+        if Library._configName == name then
+            Library._configName = "default"
+            Library:SaveSettings()
+        end
+    end
+    if not silent then
+        Library:Notify({
+            Title = "Config",
+            Content = ok and ("Deleted profile: " .. name) or "Failed to delete profile.",
+            Type = ok and "Success" or "Error",
+        })
     end
     return ok
 end
+
 function Library:ConfigExists(name)
     name = SanitizeName(name or Library._configName)
     return HasFS() and isfile(ConfigPath(name)) == true
+end
+
+function Library:GetAutoload()
+    if Library._autoloadName ~= nil then
+        return Library._autoloadName ~= "" and Library._autoloadName or nil
+    end
+    if HasFS() and isfile(AutoloadPath()) then
+        local ok, content = pcall(function() return readfile(AutoloadPath()) end)
+        if ok and type(content) == "string" then
+            content = content:gsub("^%s+", ""):gsub("%s+$", "")
+            Library._autoloadName = content
+            return content ~= "" and SanitizeName(content) or nil
+        end
+    end
+    Library._autoloadName = ""
+    return nil
+end
+
+function Library:SetAutoload(name)
+    if not HasFS() then return false end
+    EnsureConfigFolders()
+    if name == nil or name == "" then
+        Library._autoloadName = ""
+        pcall(function()
+            if isfile(AutoloadPath()) then
+                if delfile then delfile(AutoloadPath())
+                elseif deletefile then deletefile(AutoloadPath()) end
+            end
+        end)
+        return true
+    end
+    name = SanitizeName(name)
+    local ok = pcall(function() writefile(AutoloadPath(), name) end)
+    if ok then Library._autoloadName = name end
+    return ok
+end
+
+function Library:_LoadAutoload(options)
+    if Library._autoloadLoaded then return false end
+    Library._autoloadLoaded = true
+    options = options or {}
+    local autoload = Library:GetAutoload()
+    if autoload and Library:ConfigExists(autoload) then
+        return Library:LoadConfig(autoload, true)
+    end
+    if options.AutoLoadConfig and Library:ConfigExists(Library._configName) then
+        return Library:LoadConfig(Library._configName, true)
+    end
+    return false
+end
+
+function Library:ResetConfig()
+    local count = 0
+    Library._loadingConfig = true
+    for flag, controller in pairs(Library.Flags) do
+        if not IsIgnoredFlag(flag) and controller._defaultValue ~= nil and controller.Set then
+            local ok = pcall(function()
+                controller:Set(controller._defaultValue, true, false)
+            end)
+            if ok then count = count + 1 end
+        end
+    end
+    Library._loadingConfig = false
+    return count
 end
 
 function Library:SaveSettings()
@@ -1293,7 +1435,7 @@ function Library:LoadSettings()
 end
 
 function Library:_QueueSave()
-    if not Library._autoSave or Library._saveQueued then
+    if not Library._autoSave or Library._saveQueued or Library._loadingConfig then
         return
     end
     Library._saveQueued = true
@@ -2222,7 +2364,22 @@ local function MakeController(tab, item, options, getValue, setValue)
     function controller:AddDropdown(subOptions) return AddSubOption("CreateDropdown", subOptions, " Mode") end
     controller.ColorPicker = controller.AddColorPicker
     controller.Keybind = controller.AddKeybind
-    if options.Flag then Library.Flags[options.Flag] = controller end
+    if options.Flag then
+        Library.Flags[options.Flag] = controller
+        local okDefault, defaultValue = pcall(getValue)
+        if okDefault then controller._defaultValue = defaultValue end
+        local pending = Library._pendingConfig and Library._pendingConfig[options.Flag]
+        if pending ~= nil and not tostring(options.Flag):find("^__") then
+            Library._pendingConfig[options.Flag] = nil
+            task.delay(0.15, function()
+                if Library.Flags[options.Flag] == controller then
+                    pcall(function()
+                        controller:Set(DeserializeValue(pending), true, false)
+                    end)
+                end
+            end)
+        end
+    end
     if options.Tooltip then
         item.Instance.MouseEnter:Connect(function() ShowTooltip(options.Tooltip) end)
         item.Instance.MouseLeave:Connect(HideTooltip)
@@ -2322,6 +2479,8 @@ function Library:CreateWindow(options)
     options = options or {}
     Library._configFolder = SanitizeName(options.ConfigFolder or Library._configFolder)
     Library._configName = SanitizeName(options.ConfigName or Library._configName)
+    Library._autoloadLoaded = false
+    Library._autoloadName = nil
     Library._autoSave = options.AutoSave == true
     Library:LoadSettings()
     if options.Theme and Themes[options.Theme] then Library.CurrentThemeName = options.Theme end
@@ -2379,7 +2538,7 @@ function Library:CreateWindow(options)
         BackgroundTransparency = theme.WindowTransparency,
         BorderSizePixel = 0, ClipsDescendants = true, Visible = false, ZIndex = 100,
     })
-    AddCorner(mainFrame, 12)
+    AddCorner(mainFrame, UI.RadiusLarge)
     AddGlass(mainFrame, 122, 0.92, true)
     RegisterThemeable(mainFrame, { BackgroundColor3 = "WindowBg", BackgroundTransparency = "WindowTransparency" })
     local mainStroke = AddStroke(mainFrame, 1, 0.35)
@@ -2395,7 +2554,7 @@ function Library:CreateWindow(options)
         ImageTransparency = Library.Settings.BackgroundTransparency / 100,
         ScaleType = Enum.ScaleType.Crop, ZIndex = 101,
     })
-    AddCorner(backgroundImage, 12)
+    AddCorner(backgroundImage, UI.RadiusLarge)
     function Window.RefreshBackground()
         local image = Library.Settings.BackgroundImage or ""
         if image ~= "" and not image:find("^rbx") then
@@ -2438,34 +2597,42 @@ function Library:CreateWindow(options)
     local subtitleLabel = ElementLabel(header, options.Subtitle or "LouisHub UI", UDim2.new(0, titleWidth, 0, 14), UDim2.new(0, 54, 0, 28), "Medium", 10, "TextSecondary")
     subtitleLabel.ZIndex = 103
 
-    local searchBox = New("TextBox", header, {
-        Name = "Search", Size = UDim2.new(0, searchWidth, 0, 30),
-        Position = UDim2.new(1, -(searchWidth + 16), 0.5, -15),
-        Text = "", PlaceholderText = "Search features...", TextSize = 11,
-        TextXAlignment = Enum.TextXAlignment.Left, ClearTextOnFocus = false,
-        BorderSizePixel = 0, ZIndex = 104,
+    -- Search is a container: icon zone | textbox | clear zone.
+    -- The icon is NOT a child of the TextBox and the textbox starts
+    -- after the icon zone, so text can never overlap the symbol.
+    local searchFrame = New("Frame", header, {
+        Name = "Search", Size = UDim2.new(0, searchWidth, 0, 32),
+        Position = UDim2.new(1, -(searchWidth + 16), 0.5, -16),
+        BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 104,
     })
-    AddCorner(searchBox, 9)
-    RegisterFont(searchBox, "Medium")
-    RegisterThemeable(searchBox, {
+    AddCorner(searchFrame, UI.Radius)
+    AddGlass(searchFrame, 116, 0.92)
+    RegisterThemeable(searchFrame, {
         BackgroundColor3 = "ElementBg", BackgroundTransparency = "ElementTransparency",
-        TextColor3 = "TextPrimary", PlaceholderColor3 = "TextDark",
     })
-    local searchStroke = AddStroke(searchBox, 1, 0.42)
+    local searchStroke = AddStroke(searchFrame, 1, 0.42)
     AddAnimatedGradient(searchStroke, 0, true)
-    New("UIPadding", searchBox, { PaddingLeft = UDim.new(0, 38), PaddingRight = UDim.new(0, 30) })
-    -- Luna-style magnifier icon image. No round dot, nothing overlaps the text:
-    -- icon sits in the left padding zone, clear button in the right padding zone.
-    local searchIcon = New("ImageLabel", searchBox, {
-        Name = "SearchIcon", Size = UDim2.new(0, 15, 0, 15),
-        Position = UDim2.new(0, 6, 0.5, -7),
+    local searchIcon = New("ImageLabel", searchFrame, {
+        Name = "SearchIcon", Size = UDim2.new(0, 16, 0, 16),
+        Position = UDim2.new(0, 10, 0.5, -8),
         BackgroundTransparency = 1, BorderSizePixel = 0,
-        Image = ResolveIcon("search"), ZIndex = 105,
+        Image = ResolveIcon("search"), ZIndex = 106,
     })
     RegisterThemeable(searchIcon, { ImageColor3 = "TextSecondary" })
-    local searchClear = New("ImageButton", searchBox, {
-        Name = "SearchClear", Size = UDim2.new(0, 18, 0, 18),
-        Position = UDim2.new(1, -24, 0.5, -9),
+    local searchBox = New("TextBox", searchFrame, {
+        Name = "SearchInput", Size = UDim2.new(1, -62, 1, 0),
+        Position = UDim2.new(0, 34, 0, 0),
+        Text = "", PlaceholderText = "Search features...", TextSize = 11,
+        TextXAlignment = Enum.TextXAlignment.Left, ClearTextOnFocus = false,
+        BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 105,
+    })
+    RegisterFont(searchBox, "Medium")
+    RegisterThemeable(searchBox, {
+        TextColor3 = "TextPrimary", PlaceholderColor3 = "TextDark",
+    })
+    local searchClear = New("ImageButton", searchFrame, {
+        Name = "SearchClear", Size = UDim2.new(0, 16, 0, 16),
+        Position = UDim2.new(1, -24, 0.5, -8),
         BackgroundTransparency = 1, BorderSizePixel = 0,
         Image = "rbxthumb://type=Asset&id=10734898355&w=150&h=150",
         AutoButtonColor = false, Visible = false, ZIndex = 106,
@@ -2475,12 +2642,19 @@ function Library:CreateWindow(options)
         searchBox.Text = ""
         searchBox:ReleaseFocus()
     end)
+    searchBox.Focused:Connect(function()
+        Tween(searchStroke, 0.18, { Transparency = 0.12 })
+    end)
+    searchBox.FocusLost:Connect(function()
+        Tween(searchStroke, 0.18, { Transparency = 0.42 })
+    end)
     searchBox:GetPropertyChangedSignal("Text"):Connect(function()
         Window.SearchQuery = string.lower(searchBox.Text or "")
         searchClear.Visible = (searchBox.Text or "") ~= ""
         Window:ApplyElementFilter()
     end)
     RegisterLocalized(searchBox, "PlaceholderText", "Search features...")
+    Window._searchFrame = searchFrame
     Window._searchIcon = searchIcon
     Window._searchClear = searchClear
     Window.SearchBox = searchBox
@@ -2525,7 +2699,7 @@ function Library:CreateWindow(options)
             Size = UDim2.new(1, -16, 0, 46), Position = UDim2.new(0, 8, 1, -54),
             BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 103,
         })
-        AddCorner(userCard, 8)
+        AddCorner(userCard, UI.Radius)
         AddGlass(userCard, 118, 0.94)
         RegisterThemeable(userCard, { BackgroundColor3 = "ElementBg", BackgroundTransparency = "ElementTransparency" })
         local userStroke = AddStroke(userCard, 1, 0.5)
@@ -2594,7 +2768,7 @@ function Library:CreateWindow(options)
         Text = "", AutoButtonColor = false, ClipsDescendants = true,
         BorderSizePixel = 0, ZIndex = 104,
     })
-    AddCorner(activeChip, 8)
+    AddCorner(activeChip, UI.RadiusSmall)
     AddAnimatedGradient(activeChip, 0, false)
     local activeChipLabel = ElementLabel(activeChip, "Active Only",
         UDim2.new(1, 0, 1, 0), UDim2.new(0, 0, 0, 0), "Bold", 10, "TextSecondary")
@@ -2763,8 +2937,8 @@ function Library:CreateWindow(options)
         subtitleLabel.Size = UDim2.new(0, titleW, 0, 14)
         subtitleLabel.Position = UDim2.new(0, 52, 0, 28)
         subtitleLabel.Visible = headerWidth > 430
-        searchBox.Size = UDim2.new(0, searchW, 0, 30)
-        searchBox.Position = UDim2.new(1, -(searchW + 92), 0.5, -15)
+        searchFrame.Size = UDim2.new(0, searchW, 0, 32)
+        searchFrame.Position = UDim2.new(1, -(searchW + 92), 0.5, -16)
         if minimizeBtn then
             minimizeBtn.Visible = true
             minimizeBtn.Position = UDim2.new(1, -80, 0.5, -16)
@@ -2832,7 +3006,7 @@ function Library:CreateWindow(options)
         return Library:SetLanguage(name)
     end
     local camera = workspace.CurrentCamera
-    if camera then
+    if camera and camera.GetPropertyChangedSignal then
         Connect(camera:GetPropertyChangedSignal("ViewportSize"), function()
             local vp = ViewportSize()
             if NormalizeDisplay(Library.Settings.DisplayMode) == "Auto" then
@@ -3189,6 +3363,29 @@ function Library:CreateWindow(options)
         if tabData.Tab and tabData.Tab._QueueLayout then tabData.Tab:_QueueLayout() end
     end
 
+    function Window:GetTab(nameOrTab)
+        if type(nameOrTab) == "table" then
+            if nameOrTab._data then return nameOrTab end
+            if nameOrTab.Tab then return nameOrTab.Tab end
+        end
+        local wanted = string.lower(tostring(nameOrTab or ""))
+        for _, tabData in ipairs(Window.Tabs) do
+            if string.lower(tabData.Name) == wanted then
+                return tabData.Tab
+            end
+        end
+        return nil
+    end
+
+    function Window:SelectTabByName(nameOrTab)
+        local tab = Window:GetTab(nameOrTab)
+        if tab and tab._data then
+            Window:SelectTab(tab._data)
+            return tab
+        end
+        return nil
+    end
+
     function Window:TabGroup(name)
         if type(name) == "table" then name = name.Name or name.Title or "Group" end
         Window._tabOrder = Window._tabOrder + 1
@@ -3410,7 +3607,7 @@ function Library:CreateWindow(options)
             Text = "", AutoButtonColor = false, BorderSizePixel = 0,
             LayoutOrder = Window._tabOrder, ClipsDescendants = true, ZIndex = 104,
         })
-        AddCorner(tabButton, 8)
+        AddCorner(tabButton, UI.Radius)
         AddGlass(tabButton, 118, 0.94)
         local tabStroke = AddStroke(tabButton, 1, 0.72)
         AddAnimatedGradient(tabStroke, 0, true)
@@ -3495,7 +3692,7 @@ function Library:CreateWindow(options)
             element:SetAttribute("NovaActive", false)
             element:SetAttribute("NovaNormalHeight", normalHeight)
             element:SetAttribute("NovaWidthOffset", widthOffset)
-            AddCorner(element, 8)
+            AddCorner(element, UI.Radius)
             AddGlass(element, 118, 0.94)
             RegisterThemeable(element, { BackgroundColor3 = "ElementBg", BackgroundTransparency = "ElementTransparency" })
             local stroke = AddStroke(element, 1, 0.72)
@@ -3607,7 +3804,7 @@ function Library:CreateWindow(options)
                 ClipsDescendants = true,
                 BorderSizePixel = 0, ZIndex = 103,
             })
-            AddCorner(card, 8)
+            AddCorner(card, UI.RadiusLarge)
             AddGlass(card, 124, 0.95)
             RegisterThemeable(card, { BackgroundColor3 = "HeaderBg", BackgroundTransparency = "HeaderTransparency" })
             local cardStroke = AddStroke(card, 1, 0.62)
@@ -3640,7 +3837,7 @@ function Library:CreateWindow(options)
                 Size = UDim2.new(0, 26, 0, 18), Position = UDim2.new(1, -66, 0.5, -9),
                 BorderSizePixel = 0, ZIndex = 105,
             })
-            AddCorner(countPill, 6)
+            AddCorner(countPill, UI.RadiusSmall)
             AddGlass(countPill, 112, 0.92)
             RegisterThemeable(countPill, { BackgroundColor3 = "ElementBg", BackgroundTransparency = "ElementTransparency" })
             local countLabel = ElementLabel(countPill, "0",
@@ -3802,81 +3999,163 @@ function Library:CreateWindow(options)
     if Library.Settings.KeybindList then Library:KeybindList() end
 
     if options.Loading ~= false then
+        -- Welcome loading screen: greeting first, progress second.
         local overlay = New("Frame", gui, {
-            Name = "NovaLoading", Size = UDim2.new(1, 0, 1, 0),
-            BackgroundColor3 = C(6, 7, 12), BackgroundTransparency = 0.42,
+            Name = "LouisHubLoading", Size = UDim2.new(1, 0, 1, 0),
+            BackgroundColor3 = C(5, 6, 11), BackgroundTransparency = 1,
             BorderSizePixel = 0, ZIndex = 940,
         })
+        Tween(overlay, 0.35, { BackgroundTransparency = 0.38 })
         local card = New("Frame", overlay, {
-            Size = UDim2.new(0, 430, 0, 238), Position = UDim2.new(0.5, 0, 0.5, 0),
+            Size = UDim2.new(0, 460, 0, 308), Position = UDim2.new(0.5, 0, 0.5, 0),
             AnchorPoint = Vector2.new(0.5, 0.5),
             BackgroundColor3 = theme.HeaderBg,
-            BackgroundTransparency = math.min(theme.HeaderTransparency + 0.03, 0.36),
+            BackgroundTransparency = math.min(theme.HeaderTransparency + 0.02, 0.3),
             BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 941,
         })
-        AddCorner(card, 22)
-        AddGlass(card, 120, 0.92)
+        AddCorner(card, 20)
+        AddGlass(card, 122, 0.92)
         RegisterThemeable(card, {
             BackgroundColor3 = "HeaderBg",
             BackgroundTransparency = function(current)
-                return math.min(current.HeaderTransparency + 0.03, 0.36)
+                return math.min(current.HeaderTransparency + 0.02, 0.3)
             end,
         })
-        local cardStroke = AddStroke(card, 1.4, 0.22)
+        local cardStroke = AddStroke(card, 1.4, 0.2)
         AddAnimatedGradient(cardStroke, 0, true)
+        -- Ambient gradient orbs inside the card
+        local orbA = New("Frame", card, {
+            Size = UDim2.new(0, 210, 0, 210), Position = UDim2.new(0, -80, 0, -110),
+            BackgroundTransparency = 0.62, BorderSizePixel = 0, ZIndex = 941,
+        })
+        AddCorner(orbA, 99)
+        AddAnimatedGradient(orbA, 35, true)
+        local orbB = New("Frame", card, {
+            Size = UDim2.new(0, 170, 0, 170), Position = UDim2.new(1, -70, 1, -60),
+            BackgroundTransparency = 0.7, BorderSizePixel = 0, ZIndex = 941,
+        })
+        AddCorner(orbB, 99)
+        AddAnimatedGradient(orbB, 215, true)
+        -- Brand row
         local loadLogo = New("ImageLabel", card, {
-            Size = UDim2.new(0, 64, 0, 64), Position = UDim2.new(0.5, -32, 0, 28),
+            Size = UDim2.new(0, 52, 0, 52), Position = UDim2.new(0, 28, 0, 26),
             BackgroundTransparency = 1, BorderSizePixel = 0,
             Image = options.Icon or "rbxthumb://type=Asset&id=10734887784&w=150&h=150",
-            ZIndex = 942,
+            ZIndex = 943,
         })
-        AddCorner(loadLogo, 18)
-        local loadTitle = ElementLabel(card, Window.Name, UDim2.new(1, -40, 0, 28), UDim2.new(0, 20, 0, 104), "Bold", 20, "TextPrimary")
-        loadTitle.TextXAlignment = Enum.TextXAlignment.Center
-        loadTitle.ZIndex = 942
-        local loadStatus = ElementLabel(card, options.LoadingText or "Loading interface...", UDim2.new(1, -40, 0, 18), UDim2.new(0, 20, 0, 136), "Medium", 10, "TextSecondary")
-        loadStatus.TextXAlignment = Enum.TextXAlignment.Center
-        loadStatus.ZIndex = 942
+        AddCorner(loadLogo, UI.RadiusLarge)
+        local brand = ElementLabel(card, Window.Name,
+            UDim2.new(1, -120, 0, 22), UDim2.new(0, 92, 0, 30), "Bold", 16, "TextPrimary")
+        brand.ZIndex = 943
+        local brandSub = ElementLabel(card, "LouisHub UI  •  v" .. Library.Version,
+            UDim2.new(1, -120, 0, 16), UDim2.new(0, 92, 0, 54), "Medium", 10, "TextSecondary")
+        brandSub.ZIndex = 943
+        -- Welcome greeting
+        local welcome = ElementLabel(card,
+            options.WelcomeTitle or ("Welcome back, " .. LocalPlayer.DisplayName),
+            UDim2.new(1, -56, 0, 32), UDim2.new(0, 28, 0, 96), "Bold", 24, "TextPrimary")
+        welcome.ZIndex = 943
+        local welcomeSub = ElementLabel(card,
+            options.WelcomeText or "Senang melihatmu lagi. Sebentar ya, kami siapkan semuanya untukmu.",
+            UDim2.new(1, -56, 0, 34), UDim2.new(0, 28, 0, 130), "Regular", 11, "TextSecondary")
+        welcomeSub.TextWrapped = true
+        welcomeSub.TextYAlignment = Enum.TextYAlignment.Top
+        welcomeSub.ZIndex = 943
+        -- Status row with spinner
+        local spinner = ElementLabel(card, "◌",
+            UDim2.new(0, 20, 0, 20), UDim2.new(0, 28, 0, 176), "Bold", 16, "TextPrimary")
+        spinner.TextXAlignment = Enum.TextXAlignment.Center
+        spinner.ZIndex = 943
+        local loadStatus = ElementLabel(card, options.LoadingText or "Menyiapkan tema...",
+            UDim2.new(1, -140, 0, 20), UDim2.new(0, 54, 0, 176), "Medium", 11, "TextSecondary")
+        loadStatus.ZIndex = 943
+        local percent = ElementLabel(card, "0%",
+            UDim2.new(0, 52, 0, 20), UDim2.new(1, -80, 0, 176), "Bold", 11, "TextPrimary")
+        percent.TextXAlignment = Enum.TextXAlignment.Right
+        percent.ZIndex = 943
+        -- Progress
         local track = New("Frame", card, {
-            Size = UDim2.new(1, -56, 0, 7), Position = UDim2.new(0, 28, 0, 176),
+            Size = UDim2.new(1, -56, 0, 8), Position = UDim2.new(0, 28, 0, 206),
             BorderSizePixel = 0, ZIndex = 942,
         })
         AddCorner(track, 99)
-        RegisterThemeable(track, { BackgroundColor3 = "ElementBg", BackgroundTransparency = "ElementTransparency" })
+        RegisterThemeable(track, {
+            BackgroundColor3 = "ElementStroke",
+            BackgroundTransparency = function() return 0.55 end,
+        })
         local fill = New("Frame", track, {
             Size = UDim2.new(0, 0, 1, 0), BorderSizePixel = 0, ZIndex = 943,
         })
         AddCorner(fill, 99)
         AddAnimatedGradient(fill, 0, true)
-        local percent = ElementLabel(card, "0%", UDim2.new(1, -40, 0, 16), UDim2.new(0, 20, 0, 192), "Bold", 10, "TextSecondary")
-        percent.TextXAlignment = Enum.TextXAlignment.Center
-        percent.ZIndex = 942
+        -- Step dots
+        local dots = {}
+        for index = 1, 4 do
+            local dot = New("Frame", card, {
+                Size = UDim2.new(0, 8, 0, 8),
+                Position = UDim2.new(0.5, -34 + (index - 1) * 20, 0, 232),
+                BackgroundTransparency = 0.65, BorderSizePixel = 0, ZIndex = 943,
+            })
+            AddCorner(dot, 99)
+            AddAnimatedGradient(dot, 0, false)
+            dots[index] = dot
+        end
+        local tip = ElementLabel(card,
+            options.LoadingTip or "Tip: tekan RightShift untuk membuka / menutup menu",
+            UDim2.new(1, -56, 0, 16), UDim2.new(0, 28, 0, 262), "Medium", 9, "TextDark")
+        tip.TextXAlignment = Enum.TextXAlignment.Center
+        tip.ZIndex = 943
         local cardScale = AddScale(card)
-        cardScale.Scale = 0.92
-        Tween(cardScale, 0.4, { Scale = 1 }, Enum.EasingStyle.Quint)
+        cardScale.Scale = 0.94
+        Tween(cardScale, 0.45, { Scale = 1 }, Enum.EasingStyle.Quint)
         task.spawn(function()
-            local steps = { "Loading theme...", "Building components...", "Loading config...", "Ready" }
+            while overlay.Parent do
+                spinner.Rotation = (spinner.Rotation + 6) % 360
+                orbA.Position = UDim2.new(0, -80 + math.sin(os.clock() * 0.7) * 10, 0, -110)
+                orbB.Position = UDim2.new(1, -70, 1, -60 + math.cos(os.clock() * 0.6) * 8)
+                task.wait()
+            end
+        end)
+        task.spawn(function()
+            local steps = {
+                "Menyiapkan tema...",
+                "Membangun komponen...",
+                "Memuat config kamu...",
+                "Siap. Selamat bermain!",
+            }
+            local shown = 0
             for index, step in ipairs(steps) do
                 loadStatus.Text = step
-                local value = index / #steps
-                Tween(fill, 0.32, { Size = UDim2.new(value, 0, 1, 0) })
-                percent.Text = tostring(math.floor(value * 100)) .. "%"
-                task.wait(Library.Settings.Animations and 0.34 or 0.05)
+                for dotIndex, dot in ipairs(dots) do
+                    SetGradientActive(dot, dotIndex <= index)
+                    dot.BackgroundTransparency = dotIndex <= index and 0 or 0.65
+                end
+                local target = index / #steps
+                Tween(fill, 0.34, { Size = UDim2.new(target, 6, 1, 0) })
+                local from = shown
+                local started = os.clock()
+                while os.clock() - started < 0.34 do
+                    local alpha = clamp((os.clock() - started) / 0.34, 0, 1)
+                    shown = from + (target - from) * alpha
+                    percent.Text = tostring(math.floor(shown * 100 + 0.5)) .. "%"
+                    task.wait()
+                end
+                shown = target
+                percent.Text = tostring(math.floor(shown * 100 + 0.5)) .. "%"
+                task.wait(Library.Settings.Animations and 0.16 or 0.03)
             end
-            Tween(overlay, 0.3, { BackgroundTransparency = 1 })
-            Tween(cardScale, 0.3, { Scale = 0.94 })
-            task.delay(0.32, function()
+            Tween(overlay, 0.32, { BackgroundTransparency = 1 })
+            Tween(cardScale, 0.32, { Scale = 0.95 })
+            task.delay(0.34, function()
                 overlay:Destroy()
                 if options.AutoOpen ~= false then Window:Open() else floating.Visible = true end
-                if options.AutoLoadConfig then Library:LoadConfig(Library._configName, true) end
+                Library:_LoadAutoload(options)
                 SafeCallback(options.OnLoaded, Window)
             end)
         end)
     else
         if options.AutoOpen ~= false then Window:Open() else floating.Visible = true end
-        if options.AutoLoadConfig then
-            task.defer(function() Library:LoadConfig(Library._configName, true) end)
-        end
+        task.defer(function() Library:_LoadAutoload(options) end)
         SafeCallback(options.OnLoaded, Window)
     end
 
@@ -3897,9 +4176,9 @@ local function CreateParagraph(Tab, ...)
     local height = options.Height or (content == "" and 44 or 64)
     local frame, stroke, scale, item = Tab:_MakeElement("Frame", height, options.Name .. " " .. content, "Paragraph", options)
     Tab:_Hover(frame, stroke, scale)
-    local title = ElementLabel(frame, options.Name, UDim2.new(1, -32, 0, 20), UDim2.new(0, 16, 0, 8), "Bold", 11, "TextPrimary")
+    local title = ElementLabel(frame, options.Name, UDim2.new(1, -24, 0, 20), UDim2.new(0, 12, 0, 8), "Bold", 12, "TextPrimary")
     item.NameLabel = title
-    local body = ElementLabel(frame, content, UDim2.new(1, -32, 1, -36), UDim2.new(0, 16, 0, 30), "Regular", 10, "TextSecondary")
+    local body = ElementLabel(frame, content, UDim2.new(1, -24, 1, -36), UDim2.new(0, 12, 0, 30), "Regular", 10, "TextSecondary")
     body.TextWrapped = true
     body.TextYAlignment = Enum.TextYAlignment.Top
     body.TextTruncate = Enum.TextTruncate.None
@@ -3918,9 +4197,9 @@ end
 local function CreateLabel(Tab, ...)
     local options = Normalize({ "Text" }, ...)
     options.Name = options.Name or options.Text or "Label"
-    local frame, stroke, scale, item = Tab:_MakeElement("Frame", options.Height or 36, options.Name, "Label", options)
+    local frame, stroke, scale, item = Tab:_MakeElement("Frame", options.Height or UI.RowHeight, options.Name, "Label", options)
     Tab:_Hover(frame, stroke, scale)
-    local label = ElementLabel(frame, options.Text or options.Name, UDim2.new(1, -32, 1, 0), UDim2.new(0, 12, 0, 0), options.Bold and "Bold" or "Medium", options.TextSize or 11, options.ColorKey or "TextPrimary")
+    local label = ElementLabel(frame, options.Text or options.Name, UDim2.new(1, -24, 1, 0), UDim2.new(0, 12, 0, 0), options.Bold and "Bold" or "Medium", options.TextSize or 11, options.ColorKey or "TextPrimary")
     item.NameLabel = label
     local value = label.Text
     local controller
@@ -3939,7 +4218,7 @@ local function CreateDivider(Tab, ...)
     options.Name = options.Name or options.Text or "Divider"
     local frame, _, _, item = Tab:_MakeElement("Frame", options.Text and 30 or 18, options.Name, "Divider", options)
     local line = New("Frame", frame, {
-        Size = UDim2.new(1, -32, 0, 1), Position = UDim2.new(0, 16, 0.5, 0),
+        Size = UDim2.new(1, -24, 0, 1), Position = UDim2.new(0, 12, 0.5, 0),
         AnchorPoint = Vector2.new(0, 0.5), BorderSizePixel = 0, ZIndex = 105,
     })
     RegisterThemeable(line, {
@@ -3963,15 +4242,15 @@ local function CreateImage(Tab, ...)
     local frame, stroke, scale, item = Tab:_MakeElement("Frame", height, options.Name, "Image", options)
     Tab:_Hover(frame, stroke, scale)
     local image = New("ImageLabel", frame, {
-        Size = UDim2.new(1, -20, 1, options.Caption and -48 or -20),
-        Position = UDim2.new(0, 10, 0, 10), BackgroundTransparency = 1,
+        Size = UDim2.new(1, -24, 1, options.Caption and -48 or -24),
+        Position = UDim2.new(0, 12, 0, 12), BackgroundTransparency = 1,
         BorderSizePixel = 0, Image = tostring(options.Image or ""),
         ScaleType = options.ScaleType or Enum.ScaleType.Crop, ZIndex = 105,
     })
-    AddCorner(image, 12)
+    AddCorner(image, UI.RadiusSmall)
     RegisterThemeable(image, { BackgroundColor3 = "ElementHoverBg" })
     if options.Caption then
-        ElementLabel(frame, options.Caption, UDim2.new(1, -32, 0, 20), UDim2.new(0, 16, 1, -30), "Medium", 10, "TextSecondary")
+        ElementLabel(frame, options.Caption, UDim2.new(1, -24, 0, 20), UDim2.new(0, 12, 1, -30), "Medium", 10, "TextSecondary")
     end
     local value = options.Image or ""
     local controller
@@ -3987,12 +4266,12 @@ end
 local function CreateButton(Tab, ...)
     local options = Normalize({ "Name", "Callback" }, ...)
     options.Name = options.Name or "Button"
-    local frame, stroke, scale, item = Tab:_MakeElement("TextButton", 38, options.Name .. " " .. tostring(options.Description or ""), "Button", options)
+    local frame, stroke, scale, item = Tab:_MakeElement("TextButton", UI.RowHeight, options.Name .. " " .. tostring(options.Description or ""), "Button", options)
     frame.Text = ""
     frame.AutoButtonColor = false
     Tab:_Hover(frame, stroke, scale)
     AddPress(frame, scale)
-    local label = ElementLabel(frame, options.Name, UDim2.new(1, options.Description and -150 or -70, 0, options.Description and 17 or 38), UDim2.new(0, 12, 0, options.Description and 4 or 0), "Bold", 12, "TextPrimary")
+    local label = ElementLabel(frame, options.Name, UDim2.new(1, options.Description and -150 or -70, 0, options.Description and 18 or UI.RowHeight), UDim2.new(0, 12, 0, options.Description and 4 or 0), "Bold", 12, "TextPrimary")
     item.NameLabel = label
     if options.Description then
         ElementLabel(frame, options.Description, UDim2.new(1, -150, 0, 14), UDim2.new(0, 12, 0, 21), "Regular", 10, "TextSecondary")
@@ -4029,7 +4308,7 @@ local function CreateButtonRow(Tab, ...)
             Text = tostring(name), TextSize = 10, AutoButtonColor = false,
             BorderSizePixel = 0, ZIndex = 106,
         })
-        AddCorner(button, 11)
+        AddCorner(button, UI.RadiusSmall)
         AddGlass(button, 112, 0.92)
         RegisterFont(button, "Bold")
         if buttonData.Primary then
@@ -4062,12 +4341,12 @@ local function CreateToggle(Tab, ...)
     local options = Normalize({ "Name", "Default", "Flag", "Callback" }, ...)
     options.Name = options.Name or "Toggle"
     local value = GetOpt(options, { "Default", "CurrentValue", "Value" }, false) == true
-    local frame, stroke, scale, item = Tab:_MakeElement("TextButton", 38, options.Name .. " " .. tostring(options.Description or ""), "Toggle", options)
+    local frame, stroke, scale, item = Tab:_MakeElement("TextButton", UI.RowHeight, options.Name .. " " .. tostring(options.Description or ""), "Toggle", options)
     frame.Text = ""
     frame.AutoButtonColor = false
     Tab:_Hover(frame, stroke, scale)
     AddPress(frame, scale)
-    local label = ElementLabel(frame, options.Name, UDim2.new(1, -84, 0, options.Description and 17 or 38), UDim2.new(0, 12, 0, options.Description and 4 or 0), "Bold", 12, "TextPrimary")
+    local label = ElementLabel(frame, options.Name, UDim2.new(1, -84, 0, options.Description and 18 or UI.RowHeight), UDim2.new(0, 12, 0, options.Description and 4 or 0), "Bold", 12, "TextPrimary")
     item.NameLabel = label
     if options.Description then
         ElementLabel(frame, options.Description, UDim2.new(1, -84, 0, 14), UDim2.new(0, 12, 0, 21), "Regular", 10, "TextSecondary")
@@ -4168,12 +4447,12 @@ local function CreateSlider(Tab, ...)
     AddCorner(track, 99)
     RegisterThemeable(track, {
         BackgroundColor3 = function(theme)
-            return theme.IsRGB and C(48, 50, 68) or theme.SidebarBg
+            return theme.IsRGB and C(48, 50, 68) or theme.ElementStroke
         end,
-        BackgroundTransparency = function(theme)
-            return theme.IsRGB and 0.18 or theme.SidebarTransparency
-        end,
+        BackgroundTransparency = function() return 0.55 end,
     })
+    local trackStroke = AddStroke(track, 1, 0.65)
+    AddAnimatedGradient(trackStroke, 0, true)
     local fill = New("Frame", track, {
         Size = UDim2.new(0, 0, 1, 0), BorderSizePixel = 0, ZIndex = 107,
     })
@@ -4191,8 +4470,12 @@ local function CreateSlider(Tab, ...)
     local controller
     local function UpdateVisual(animate)
         local percent = maxValue == minValue and 0 or (value - minValue) / (maxValue - minValue)
-        Tween(fill, animate == false and 0 or 0.12, { Size = UDim2.new(percent, 0, 1, 0) })
-        Tween(knob, animate == false and 0 or 0.12, { Position = UDim2.new(percent, 0, 0.5, 0) })
+        Tween(fill, animate == false and 0 or 0.12, {
+            Size = UDim2.new(percent, percent > 0 and 6 or 0, 1, 0),
+        })
+        Tween(knob, animate == false and 0 or 0.12, {
+            Position = UDim2.new(percent, (0.5 - percent) * 12, 0.5, 0),
+        })
         valueLabel.Text = FormatNumber(value, increment, suffix)
         frame:SetAttribute("NovaActive", value ~= minValue)
     end
@@ -4271,7 +4554,10 @@ local function CreateRangeSlider(Tab, ...)
             Text = "", AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 106,
         })
         AddCorner(track, 99)
-        RegisterThemeable(track, { BackgroundColor3 = "SidebarBg", BackgroundTransparency = "SidebarTransparency" })
+        RegisterThemeable(track, {
+            BackgroundColor3 = "ElementStroke",
+            BackgroundTransparency = function() return 0.55 end,
+        })
         local fill = New("Frame", track, { Size = UDim2.new(0, 0, 1, 0), BorderSizePixel = 0, ZIndex = 107 })
         AddCorner(fill, 99)
         AddAnimatedGradient(fill, 0, true)
@@ -4351,11 +4637,14 @@ local function CreateProgressBar(Tab, ...)
     local percentLabel = ElementLabel(frame, "0%", UDim2.new(0, 62, 0, 20), UDim2.new(1, -78, 0, 7), "Bold", 10, "TextSecondary")
     percentLabel.TextXAlignment = Enum.TextXAlignment.Right
     local track = New("Frame", frame, {
-        Size = UDim2.new(1, -32, 0, 8), Position = UDim2.new(0, 16, 1, -18),
+        Size = UDim2.new(1, -24, 0, 8), Position = UDim2.new(0, 12, 1, -18),
         BorderSizePixel = 0, ZIndex = 106,
     })
     AddCorner(track, 99)
-    RegisterThemeable(track, { BackgroundColor3 = "SidebarBg", BackgroundTransparency = "SidebarTransparency" })
+    RegisterThemeable(track, {
+        BackgroundColor3 = "ElementStroke",
+        BackgroundTransparency = function() return 0.55 end,
+    })
     local fill = New("Frame", track, { Size = UDim2.new(0, 0, 1, 0), BorderSizePixel = 0, ZIndex = 107 })
     AddCorner(fill, 99)
     AddAnimatedGradient(fill, 0, true)
@@ -4363,7 +4652,7 @@ local function CreateProgressBar(Tab, ...)
     controller = MakeController(Tab, item, options, function() return value end, function(newValue, ignoreSave, ignoreCallback)
         value = clamp(tonumber(newValue) or 0, 0, maxValue)
         local percent = maxValue == 0 and 0 or value / maxValue
-        Tween(fill, 0.3, { Size = UDim2.new(percent, 0, 1, 0) })
+        Tween(fill, 0.3, { Size = UDim2.new(percent, percent > 0 and 6 or 0, 1, 0) })
         percentLabel.Text = tostring(math.floor(percent * 100 + 0.5)) .. "%"
         frame:SetAttribute("NovaActive", value > 0)
         controller.CurrentValue = value
@@ -4532,19 +4821,19 @@ local function CreateDropdownInternal(Tab, options, multi)
         if type(value) == "table" then value = value[1] end
     end
     local searchText = options.Name .. " " .. table.concat(optionList, " ")
-    local frame, stroke, scale, item = Tab:_MakeElement("TextButton", 38, searchText, "Dropdown", options)
+    local frame, stroke, scale, item = Tab:_MakeElement("TextButton", UI.RowHeight, searchText, "Dropdown", options)
     frame.Text = ""
     frame.AutoButtonColor = false
     Tab:_Hover(frame, stroke, scale)
-    local label = ElementLabel(frame, options.Name, UDim2.new(0.45, -12, 0, 38), UDim2.new(0, 12, 0, 0), "Bold", 12, "TextPrimary")
+    local label = ElementLabel(frame, options.Name, UDim2.new(0.45, -12, 0, UI.RowHeight), UDim2.new(0, 12, 0, 0), "Bold", 12, "TextPrimary")
     item.NameLabel = label
-    local valueLabel = ElementLabel(frame, "", UDim2.new(0.55, -48, 0, 38), UDim2.new(0.45, 0, 0, 0), "Medium", 10, "TextSecondary")
+    local valueLabel = ElementLabel(frame, "", UDim2.new(0.55, -48, 0, UI.RowHeight), UDim2.new(0.45, 0, 0, 0), "Medium", 10, "TextSecondary")
     valueLabel.TextXAlignment = Enum.TextXAlignment.Right
-    local chevron = ElementLabel(frame, "⌄", UDim2.new(0, 28, 0, 38), UDim2.new(1, -38, 0, 0), "Bold", 16, "TextSecondary")
+    local chevron = ElementLabel(frame, "⌄", UDim2.new(0, 28, 0, UI.RowHeight), UDim2.new(1, -38, 0, 0), "Bold", 16, "TextSecondary")
     chevron.TextXAlignment = Enum.TextXAlignment.Center
 
     local panel = New("Frame", frame, {
-        Size = UDim2.new(1, -20, 0, 0), Position = UDim2.new(0, 10, 0, 46),
+        Size = UDim2.new(1, -24, 0, 0), Position = UDim2.new(0, 12, 0, 48),
         BackgroundTransparency = 1, BorderSizePixel = 0,
         ClipsDescendants = true, Visible = false, ZIndex = 106,
     })
@@ -4608,13 +4897,13 @@ local function CreateDropdownInternal(Tab, options, multi)
         local panelHeight = clamp(listTop + math.min(#optionList, 6) * 34 + 8, 74, 250)
         if item.Open then
             panel.Visible = true
-            Tween(frame, 0.3, { Size = UDim2.new(1, frame:GetAttribute("NovaWidthOffset") or 0, 0, 52 + panelHeight) })
-            Tween(panel, 0.3, { Size = UDim2.new(1, -20, 0, panelHeight) })
+            Tween(frame, 0.3, { Size = UDim2.new(1, frame:GetAttribute("NovaWidthOffset") or 0, 0, 54 + panelHeight) })
+            Tween(panel, 0.3, { Size = UDim2.new(1, -24, 0, panelHeight) })
             Tween(chevron, 0.25, { Rotation = 180 })
         else
             Tween(frame, 0.26, { Size = UDim2.new(1, frame:GetAttribute("NovaWidthOffset") or 0, 0,
                 (frame:GetAttribute("NovaNormalHeight") or 38) - (Tab.Window._effectiveCompact() and 4 or 0)) })
-            Tween(panel, 0.26, { Size = UDim2.new(1, -20, 0, 0) })
+            Tween(panel, 0.26, { Size = UDim2.new(1, -24, 0, 0) })
             Tween(chevron, 0.26, { Rotation = 0 })
             task.delay(0.27, function()
                 if not item.Open then panel.Visible = false end
@@ -4635,7 +4924,7 @@ local function CreateDropdownInternal(Tab, options, multi)
                     Size = UDim2.new(1, -6, 0, 30), Text = "", AutoButtonColor = false,
                     BorderSizePixel = 0, LayoutOrder = order, ClipsDescendants = true, ZIndex = 108,
                 })
-                AddCorner(button, 10)
+                AddCorner(button, UI.RadiusSmall)
                 AddGlass(button, 112, 0.94)
                 local buttonStroke = AddStroke(button, 1, 0.55)
                 AddAnimatedGradient(buttonStroke, 0, true)
@@ -4697,7 +4986,7 @@ local function CreateDropdownInternal(Tab, options, multi)
                 Text = text, TextSize = 9, AutoButtonColor = false,
                 BorderSizePixel = 0, ZIndex = 107,
             })
-            AddCorner(button, 10)
+            AddCorner(button, UI.RadiusSmall)
             RegisterFont(button, "Bold")
             RegisterThemeable(button, {
                 BackgroundColor3 = "ElementHoverBg",
@@ -4849,9 +5138,9 @@ local function CreateInput(Tab, ...)
     local options = Normalize({ "Name", "Default", "Flag", "Callback" }, ...)
     options.Name = options.Name or "Input"
     local value = tostring(GetOpt(options, { "Default", "CurrentValue", "Value", "Text" }, "") or "")
-    local frame, stroke, scale, item = Tab:_MakeElement("Frame", 38, options.Name .. " " .. tostring(options.Placeholder or ""), "Input", options)
+    local frame, stroke, scale, item = Tab:_MakeElement("Frame", UI.RowHeight, options.Name .. " " .. tostring(options.Placeholder or ""), "Input", options)
     Tab:_Hover(frame, stroke, scale)
-    local label = ElementLabel(frame, options.Name, UDim2.new(0.45, -12, 0, options.Description and 17 or 38), UDim2.new(0, 12, 0, options.Description and 4 or 0), "Bold", 12, "TextPrimary")
+    local label = ElementLabel(frame, options.Name, UDim2.new(0.45, -12, 0, options.Description and 18 or UI.RowHeight), UDim2.new(0, 12, 0, options.Description and 4 or 0), "Bold", 12, "TextPrimary")
     item.NameLabel = label
     if options.Description then
         ElementLabel(frame, options.Description, UDim2.new(0.45, -12, 0, 14), UDim2.new(0, 12, 0, 21), "Regular", 10, "TextSecondary")
@@ -4863,7 +5152,7 @@ local function CreateInput(Tab, ...)
         TextSize = 10, TextXAlignment = Enum.TextXAlignment.Left,
         ClearTextOnFocus = false, BorderSizePixel = 0, ZIndex = 106,
     })
-    AddCorner(input, 10)
+    AddCorner(input, UI.RadiusSmall)
     AddGlass(input, 112, 0.92)
     RegisterFont(input, "Medium")
     RegisterThemeable(input, {
@@ -4950,12 +5239,12 @@ local function CreateKeybind(Tab, ...)
     options.Name = options.Name or "Keybind"
     local mode = options.Mode or "Toggle"
     local key = ParseKeyCode(GetOpt(options, { "Default", "CurrentKeybind", "CurrentValue", "Value", "Key" }, Enum.KeyCode.Unknown))
-    local frame, stroke, scale, item = Tab:_MakeElement("TextButton", 38, options.Name .. " " .. key.Name, "Keybind", options)
+    local frame, stroke, scale, item = Tab:_MakeElement("TextButton", UI.RowHeight, options.Name .. " " .. key.Name, "Keybind", options)
     frame.Text = ""
     frame.AutoButtonColor = false
     Tab:_Hover(frame, stroke, scale)
     AddPress(frame, scale)
-    local label = ElementLabel(frame, options.Name, UDim2.new(1, -124, 0, options.Description and 17 or 38), UDim2.new(0, 12, 0, options.Description and 4 or 0), "Bold", 12, "TextPrimary")
+    local label = ElementLabel(frame, options.Name, UDim2.new(1, -124, 0, options.Description and 18 or UI.RowHeight), UDim2.new(0, 12, 0, options.Description and 4 or 0), "Bold", 12, "TextPrimary")
     item.NameLabel = label
     if options.Description then
         ElementLabel(frame, options.Description, UDim2.new(1, -124, 0, 14), UDim2.new(0, 12, 0, 21), "Regular", 10, "TextSecondary")
@@ -4964,7 +5253,7 @@ local function CreateKeybind(Tab, ...)
         Size = UDim2.new(0, 96, 0, 26), Position = UDim2.new(1, -108, 0.5, -13),
         BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 106,
     })
-    AddCorner(pill, 10)
+    AddCorner(pill, UI.RadiusSmall)
     AddAnimatedGradient(pill, 0, false)
     local pillStroke = AddStroke(pill, 1, 0.4)
     AddAnimatedGradient(pillStroke, 0, true)
@@ -5077,25 +5366,25 @@ local function CreateColorPicker(Tab, ...)
     if typeof(value) ~= "Color3" then value = C(56, 225, 255) end
     local hue, saturation, brightness = value:ToHSV()
     local rainbow = options.Rainbow == true
-    local frame, stroke, scale, item = Tab:_MakeElement("TextButton", 38, options.Name .. " " .. ColorToHex(value), "ColorPicker", options)
+    local frame, stroke, scale, item = Tab:_MakeElement("TextButton", UI.RowHeight, options.Name .. " " .. ColorToHex(value), "ColorPicker", options)
     frame.Text = ""
     frame.AutoButtonColor = false
     Tab:_Hover(frame, stroke, scale)
-    local label = ElementLabel(frame, options.Name, UDim2.new(1, -124, 0, 38), UDim2.new(0, 12, 0, 0), "Bold", 12, "TextPrimary")
+    local label = ElementLabel(frame, options.Name, UDim2.new(1, -124, 0, UI.RowHeight), UDim2.new(0, 12, 0, 0), "Bold", 12, "TextPrimary")
     item.NameLabel = label
     local preview = New("Frame", frame, {
         Size = UDim2.new(0, 54, 0, 26), Position = UDim2.new(1, -112, 0.5, -13),
         BackgroundColor3 = value, BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 106,
     })
-    AddCorner(preview, 10)
+    AddCorner(preview, UI.RadiusSmall)
     AddGlass(preview, 112, 0.55)
     local previewStroke = AddStroke(preview, 1, 0.35)
     AddAnimatedGradient(previewStroke, 0, true)
-    local chevron = ElementLabel(frame, "⌄", UDim2.new(0, 28, 0, 38), UDim2.new(1, -40, 0, 0), "Bold", 16, "TextSecondary")
+    local chevron = ElementLabel(frame, "⌄", UDim2.new(0, 28, 0, UI.RowHeight), UDim2.new(1, -40, 0, 0), "Bold", 16, "TextSecondary")
     chevron.TextXAlignment = Enum.TextXAlignment.Center
 
     local panel = New("Frame", frame, {
-        Size = UDim2.new(1, -20, 0, 0), Position = UDim2.new(0, 10, 0, 46),
+        Size = UDim2.new(1, -24, 0, 0), Position = UDim2.new(0, 12, 0, 48),
         BackgroundTransparency = 1, BorderSizePixel = 0,
         ClipsDescendants = true, Visible = false, ZIndex = 106,
     })
@@ -5228,13 +5517,13 @@ local function CreateColorPicker(Tab, ...)
         Tab:_QueueLayout(0.45)
         if item.Open then
             panel.Visible = true
-            Tween(frame, 0.3, { Size = UDim2.new(1, frame:GetAttribute("NovaWidthOffset") or 0, 0, 232) })
-            Tween(panel, 0.3, { Size = UDim2.new(1, -20, 0, 180) })
+            Tween(frame, 0.3, { Size = UDim2.new(1, frame:GetAttribute("NovaWidthOffset") or 0, 0, 234) })
+            Tween(panel, 0.3, { Size = UDim2.new(1, -24, 0, 180) })
             Tween(chevron, 0.25, { Rotation = 180 })
         else
             Tween(frame, 0.26, { Size = UDim2.new(1, frame:GetAttribute("NovaWidthOffset") or 0, 0,
                 (frame:GetAttribute("NovaNormalHeight") or 38) - (Tab.Window._effectiveCompact() and 4 or 0)) })
-            Tween(panel, 0.26, { Size = UDim2.new(1, -20, 0, 0) })
+            Tween(panel, 0.26, { Size = UDim2.new(1, -24, 0, 0) })
             Tween(chevron, 0.25, { Rotation = 0 })
             task.delay(0.26, function()
                 if not item.Open then panel.Visible = false end
@@ -5549,53 +5838,91 @@ local function CreateSettingsTab(Window, options)
         },
     })
 
+    -- Config Manager UI: list + name + actions + autoload, the same
+    -- layout Luna / MacLib / Sirius / uwuware / Drawing menu use.
     local config = Tab:CreateSection("Config Manager")
-    local profileDropdown = config:CreateDropdown({
-        Name = "Config Profile", Options = Library:ListConfigs(),
+    local function ProfileOptions()
+        local names = Library:ListConfigs()
+        if #names == 0 then names = { "default" } end
+        return names
+    end
+    local statusLabel = config:CreateParagraph({
+        Title = "Current Profile",
+        Content = Library._configName,
+        Height = 52,
+    })
+    local profileDropdown, profileInput, autoloadToggle
+    local function RefreshProfiles(selected)
+        local names = ProfileOptions()
+        selected = SanitizeName(selected or Library._configName)
+        local exists = false
+        for _, name in ipairs(names) do
+            if name == selected then exists = true end
+        end
+        if not exists then selected = names[1] end
+        profileDropdown:Refresh(names, true)
+        profileDropdown:Set(selected, true, true)
+        profileInput:Set(selected, true, true)
+        local autoload = Library:GetAutoload()
+        if autoloadToggle then
+            autoloadToggle:Set(autoload ~= nil and autoload == selected, true, true)
+        end
+        statusLabel:SetContent(
+            "Current: " .. Library._configName
+            .. "  •  Autoload: " .. (autoload or "off")
+            .. "  •  " .. tostring(#Library:ListConfigs()) .. " saved")
+        Window:ApplyElementFilter()
+    end
+    profileDropdown = config:CreateDropdown({
+        Name = "Config List", Options = ProfileOptions(),
         Default = Library._configName, Flag = "__profile",
         Callback = function(value)
-            Library._configName = SanitizeName(value)
-            Window:ApplyElementFilter()
+            -- Selecting only syncs the name box; it never loads by itself.
+            profileInput:Set(SanitizeName(value), true, true)
+            local autoload = Library:GetAutoload()
+            if autoloadToggle then
+                autoloadToggle:Set(autoload ~= nil and autoload == SanitizeName(value), true, true)
+            end
         end,
     })
-    local profileInput = config:CreateInput({
-        Name = "Profile Name", Default = Library._configName,
+    profileInput = config:CreateInput({
+        Name = "Config Name", Default = Library._configName,
         Placeholder = "default", Flag = "__profileName",
-        Callback = function(value)
-            Library._configName = SanitizeName(value)
-            Window:ApplyElementFilter()
-        end,
     })
-    local function RefreshProfiles()
-        profileDropdown:Refresh(Library:ListConfigs(), true)
-        profileDropdown:Set(Library._configName, true, true)
-        profileInput:Set(Library._configName, true, true)
-    end
     config:CreateButtonRow({
         Name = "Config Actions",
         Buttons = {
             { Name = "Save", Primary = true, Callback = function()
-                Library:SaveConfig(profileInput:GetValue())
-                RefreshProfiles()
+                local name = SanitizeName(profileInput:GetValue())
+                local function DoSave()
+                    if Library:SaveConfig(name) then RefreshProfiles(name) end
+                end
+                if Library:ConfigExists(name) and name ~= Library._configName then
+                    Library:Dialog({
+                        Title = "Overwrite Config",
+                        Content = "Profile '" .. name .. "' already exists. Overwrite it?",
+                        ConfirmText = "Overwrite",
+                        Callback = function(confirmed)
+                            if confirmed then DoSave() end
+                        end,
+                    })
+                else
+                    DoSave()
+                end
             end },
             { Name = "Load", Callback = function()
-                Library:LoadConfig(profileDropdown:GetValue())
-                RefreshProfiles()
+                local name = SanitizeName(profileDropdown:GetValue())
+                if Library:LoadConfig(name) then RefreshProfiles(name) end
             end },
             { Name = "Delete", Callback = function()
-                local name = profileDropdown:GetValue()
+                local name = SanitizeName(profileDropdown:GetValue())
                 Library:Dialog({
                     Title = "Delete Config",
-                    Content = "Delete profile '" .. tostring(name) .. "'?",
+                    Content = "Delete profile '" .. name .. "'?",
                     ConfirmText = "Delete",
                     Callback = function(confirmed)
-                        if confirmed then
-                            if Library:DeleteConfig(name) then
-                                Library:Notify({ Title = "Config", Content = "Deleted profile: " .. tostring(name), Type = "Success" })
-                            else
-                                Library:Notify({ Title = "Config", Content = "Failed to delete profile.", Type = "Error" })
-                            end
-                            RefreshProfiles()
+                        if confirmed and Library:DeleteConfig(name) then
+                            RefreshProfiles(Library._configName)
                         end
                     end,
                 })
@@ -5605,9 +5932,13 @@ local function CreateSettingsTab(Window, options)
     config:CreateButtonRow({
         Name = "Config Transfer",
         Buttons = {
+            { Name = "Refresh", Callback = function()
+                RefreshProfiles(profileDropdown:GetValue())
+                Library:Notify({ Title = "Config", Content = "Config list refreshed.", Type = "Info" })
+            end },
             { Name = "Export", Callback = function()
                 if setclipboard then
-                    pcall(setclipboard, Library:ExportConfig())
+                    pcall(setclipboard, Library:ExportConfig(profileDropdown:GetValue()))
                     Library:Notify({ Title = "Config", Content = "Config JSON copied to clipboard.", Type = "Success" })
                 else
                     Library:Notify({ Title = "Config", Content = "Clipboard tidak tersedia.", Type = "Error" })
@@ -5627,8 +5958,28 @@ local function CreateSettingsTab(Window, options)
                     end,
                 })
             end },
-            { Name = "Refresh", Callback = function() RefreshProfiles() end },
         },
+    })
+    autoloadToggle = config:CreateToggle({
+        Name = "Autoload Config",
+        Description = "Load profile terpilih saat script jalan",
+        Default = Library:GetAutoload() ~= nil
+            and Library:GetAutoload() == Library._configName,
+        Flag = "__autoload",
+        Callback = function(value)
+            local name = SanitizeName(profileDropdown:GetValue())
+            if value then
+                if not Library:ConfigExists(name) then
+                    Library:SaveConfig(name, true)
+                end
+                Library:SetAutoload(name)
+                Library:Notify({ Title = "Config", Content = "Autoload: " .. name, Type = "Success" })
+            else
+                Library:SetAutoload(nil)
+                Library:Notify({ Title = "Config", Content = "Autoload dimatikan.", Type = "Info" })
+            end
+            RefreshProfiles(name)
+        end,
     })
     config:CreateToggle({
         Name = "Auto Save Config", Default = Library._autoSave, Flag = "__autosave",
@@ -5637,11 +5988,33 @@ local function CreateSettingsTab(Window, options)
             if value then Library:_QueueSave() end
         end,
     })
+    config:CreateButton({
+        Name = "Reset to Defaults",
+        Description = "Semua fitur kembali ke nilai awal",
+        Callback = function()
+            Library:Dialog({
+                Title = "Reset Config",
+                Content = "Reset semua fitur ke nilai default?",
+                ConfirmText = "Reset",
+                Callback = function(confirmed)
+                    if confirmed then
+                        local count = Library:ResetConfig()
+                        Library:Notify({
+                            Title = "Config",
+                            Content = "Reset " .. tostring(count) .. " features to defaults.",
+                            Type = "Success",
+                        })
+                    end
+                end,
+            })
+        end,
+    })
+    RefreshProfiles(Library._configName)
 
     local about = Tab:CreateSection("About")
     about:CreateParagraph({
         Title = "LouisHub UI v" .. Library.Version,
-        Content = tostring(#Library:GetThemes()) .. " themes • config profiles • searchable dropdowns • keybinds • color picker • watermark • notifications • universal utilities.",
+        Content = tostring(#Library:GetThemes()) .. " themes • dashboard • component playground • community • config profiles • server browser • searchable dropdowns • keybinds • color picker • watermark • notifications • universal utilities.",
     })
     about:CreateButton({
         Name = "Reset UI Settings",
@@ -6006,11 +6379,1660 @@ local function CreateUniversalTab(Window, options)
     return Tab
 end
 
+
+-- ============================================================
+-- Built-in Server tab (public server browser for current game)
+-- ============================================================
+local function CreateServerTab(Window, options)
+    options = options or {}
+    if Window._serverTab then return Window._serverTab end
+
+    local Tab = Window:CreateTab(options.Name or "Server", options.Icon or "server")
+    Window._serverTab = Tab
+    local serverGui = GetMainGui()
+
+    local sortOptions = { "Fewest Players", "Most Players", "Lowest Ping", "Highest FPS" }
+    local function ValidSort(value)
+        for _, name in ipairs(sortOptions) do
+            if name == value then return name end
+        end
+        return "Fewest Players"
+    end
+
+    local state = {
+        PlaceId = tonumber(options.PlaceId) or game.PlaceId,
+        Sort = ValidSort(options.Sort or options.DefaultSort),
+        DisplayLimit = clamp(math.floor(tonumber(options.DisplayLimit) or 25), 5, 50),
+        HideFull = options.HideFull ~= false,
+        HideCurrent = options.HideCurrent ~= false,
+        ConfirmJoin = options.ConfirmJoin == true,
+        AutoRefresh = options.AutoRefresh == true,
+        RefreshInterval = clamp(math.floor(tonumber(options.RefreshInterval) or 30), 15, 300),
+        Search = "",
+        Servers = {},
+        Rows = {},
+        Page = 1,
+        CurrentCursor = nil,
+        NextCursor = nil,
+        PreviousCursor = nil,
+        CursorStack = {},
+        Loading = false,
+        Joining = false,
+        RequestId = 0,
+        AutoToken = 0,
+        LastUpdated = nil,
+    }
+    Window._serverState = state
+
+    local RenderServers, RefreshServers, JoinServer
+    local sortDropdown
+
+    local function ShortId(id)
+        id = tostring(id or "")
+        if #id > 8 then return string.sub(id, 1, 8) end
+        return id ~= "" and id or "-"
+    end
+
+    local function ServerId(server)
+        if type(server) ~= "table" then return "" end
+        return tostring(server.id or server.Id or server.jobId or server.JobId or "")
+    end
+
+    local function ServerPlaying(server)
+        return math.floor(tonumber(server.playing or server.Playing) or 0)
+    end
+
+    local function ServerMax(server)
+        return math.floor(tonumber(server.maxPlayers or server.MaxPlayers) or Players.MaxPlayers or 0)
+    end
+
+    local function ServerPing(server)
+        return tonumber(server.ping or server.Ping)
+    end
+
+    local function ServerFps(server)
+        return tonumber(server.fps or server.FPS or server.Fps)
+    end
+
+    local function IsFull(server)
+        local maxPlayers = ServerMax(server)
+        return maxPlayers > 0 and ServerPlaying(server) >= maxPlayers
+    end
+
+    local function IsCurrent(server)
+        local id = ServerId(server)
+        return id ~= "" and id == game.JobId
+    end
+
+    local function FormatPing(server)
+        local ping = ServerPing(server)
+        if ping then return tostring(math.floor(ping + 0.5)) .. " ms" end
+        return "- ms"
+    end
+
+    local function FormatFps(server)
+        local fps = ServerFps(server)
+        if fps then return string.format("%.1f", fps) end
+        return "-"
+    end
+
+    local function CopyText(text, label)
+        if setclipboard then
+            pcall(setclipboard, tostring(text))
+            Library:Notify({ Title = "Copied", Content = label .. " copied to clipboard.", Type = "Success" })
+        else
+            Library:Notify({ Title = "Clipboard", Content = "Clipboard tidak tersedia di executor ini.", Type = "Error" })
+        end
+    end
+
+    local function DecodeServers(raw)
+        if type(raw) ~= "string" or raw == "" then return nil end
+        local ok, decoded = pcall(function()
+            return HttpService:JSONDecode(raw)
+        end)
+        if ok and type(decoded) == "table" and type(decoded.data) == "table" then
+            return decoded
+        end
+        return nil
+    end
+
+    local function FetchServersRaw(sortOrder, cursor, excludeFull)
+        local url = "https://games.roblox.com/v1/games/" .. tostring(state.PlaceId)
+            .. "/servers/Public?sortOrder=" .. tostring(sortOrder or "Asc")
+            .. "&limit=100&excludeFullGames=" .. tostring(excludeFull == true)
+        if cursor and cursor ~= "" then
+            local encoded = cursor
+            pcall(function() encoded = HttpService:UrlEncode(cursor) end)
+            url = url .. "&cursor=" .. tostring(encoded)
+        end
+
+        local attempts = {
+            function() return game:HttpGet(url) end,
+            function() return HttpService:GetAsync(url) end,
+        }
+        local requestFn = request or http_request or (syn and syn.request)
+        if type(requestFn) == "function" then
+            table.insert(attempts, function()
+                local response = requestFn({ Url = url, Method = "GET" })
+                if type(response) == "table" then
+                    return response.Body or response.body
+                end
+                return response
+            end)
+        end
+
+        local lastError = nil
+        for _, attempt in ipairs(attempts) do
+            local ok, raw = pcall(attempt)
+            if ok then
+                local decoded = DecodeServers(raw)
+                if decoded then return decoded end
+                lastError = raw
+            else
+                lastError = raw
+            end
+        end
+        return nil, lastError
+    end
+
+    local function ErrorText(err)
+        local text = tostring(err or "")
+        if text:find("429", 1, true) then
+            return "Kena rate limit Roblox (429). Tunggu sebentar, lalu Refresh lagi."
+        end
+        if text:find("403", 1, true) then
+            return "Request server ditolak Roblox (403). Coba Refresh lagi sebentar lagi."
+        end
+        return "Gagal ambil list server. Executor/game mungkin memblokir HttpGet ke games.roblox.com."
+    end
+
+    local currentSection = Tab:CreateSection({ Name = "Current Server", Column = "Full" })
+    local currentPara = currentSection:CreateParagraph({
+        Title = "Server yang Lagi Kamu Mainkan",
+        Content = "Loading current server...",
+        Height = 64,
+    })
+
+    local function UpdateCurrentInfo()
+        local pingText = "-"
+        pcall(function()
+            pingText = tostring(math.floor(LocalPlayer:GetNetworkPing() * 1000 + 0.5))
+        end)
+        currentPara:SetContent(
+            "Players: " .. tostring(#Players:GetPlayers()) .. "/" .. tostring(Players.MaxPlayers)
+            .. "  •  Ping: " .. pingText .. " ms"
+            .. "\nPlace ID: " .. tostring(state.PlaceId)
+            .. "\nJob ID: " .. tostring(game.JobId ~= "" and game.JobId or "Studio / private")
+        )
+    end
+
+    currentSection:CreateButtonRow({
+        Name = "Current Server Actions",
+        Buttons = {
+            { Name = "Rejoin", Primary = true, Callback = function()
+                task.spawn(function()
+                    if #Players:GetPlayers() <= 1 then
+                        LocalPlayer:Kick("\nRejoining...")
+                        task.wait(0.4)
+                        TeleportService:Teleport(state.PlaceId, LocalPlayer)
+                    elseif game.JobId ~= "" then
+                        TeleportService:TeleportToPlaceInstance(state.PlaceId, game.JobId, LocalPlayer)
+                    else
+                        TeleportService:Teleport(state.PlaceId, LocalPlayer)
+                    end
+                end)
+            end },
+            { Name = "Copy Job ID", Callback = function() CopyText(game.JobId, "Job ID") end },
+            { Name = "Join Job ID", Callback = function()
+                Library:Prompt({
+                    Title = "Join Job ID",
+                    Content = "Masukkan Job ID server tujuan di game ini.",
+                    Placeholder = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
+                    Callback = function(value)
+                        if value and value ~= "" then
+                            JoinServer({ id = value, playing = 0, maxPlayers = Players.MaxPlayers })
+                        end
+                    end,
+                })
+            end },
+        },
+    })
+
+    local controlsSection = Tab:CreateSection({ Name = "Browser Controls", Column = "Left" })
+    sortDropdown = controlsSection:CreateDropdown({
+        Name = "Sort By",
+        Options = sortOptions,
+        Default = state.Sort,
+        Flag = "__serverSort",
+        Callback = function(value)
+            state.Sort = ValidSort(value)
+            if RefreshServers then RefreshServers(true) end
+        end,
+    })
+    controlsSection:CreateSlider({
+        Name = "Servers Shown",
+        Min = 5, Max = 50, Increment = 5,
+        Default = state.DisplayLimit,
+        Flag = "__serverDisplayLimit",
+        Callback = function(value)
+            state.DisplayLimit = math.floor(value)
+            if RenderServers then RenderServers() end
+        end,
+    })
+    controlsSection:CreateToggle({
+        Name = "Hide Full Servers",
+        Default = state.HideFull,
+        Flag = "__serverHideFull",
+        Callback = function(value)
+            state.HideFull = value == true
+            if RefreshServers then RefreshServers(true) end
+        end,
+    })
+    controlsSection:CreateToggle({
+        Name = "Hide Current Server",
+        Default = state.HideCurrent,
+        Flag = "__serverHideCurrent",
+        Callback = function(value)
+            state.HideCurrent = value == true
+            if RenderServers then RenderServers() end
+        end,
+    })
+    controlsSection:CreateInput({
+        Name = "Search Job ID",
+        Placeholder = "Potongan Job ID...",
+        Live = true,
+        Flag = "__serverSearch",
+        Callback = function(value)
+            state.Search = string.lower(tostring(value or ""))
+            if RenderServers then RenderServers() end
+        end,
+    })
+
+    local quickSection = Tab:CreateSection({ Name = "Quick Join", Column = "Right" })
+
+    local function SetSortAndRefresh(sortName)
+        if state.Sort == sortName then
+            RefreshServers(true)
+        elseif sortDropdown then
+            sortDropdown:Set(sortName)
+        end
+    end
+
+    local function FilteredServers()
+        local list = {}
+        for _, server in ipairs(state.Servers) do
+            local id = ServerId(server)
+            local matchesSearch = state.Search == ""
+                or string.lower(id):find(state.Search, 1, true) ~= nil
+            if id ~= "" and matchesSearch
+                and (not state.HideCurrent or not IsCurrent(server))
+                and (not state.HideFull or not IsFull(server)) then
+                table.insert(list, server)
+            end
+        end
+        table.sort(list, function(a, b)
+            local playingA, playingB = ServerPlaying(a), ServerPlaying(b)
+            local pingA, pingB = ServerPing(a) or 999999, ServerPing(b) or 999999
+            local fpsA, fpsB = ServerFps(a) or 0, ServerFps(b) or 0
+            if state.Sort == "Most Players" then
+                if playingA ~= playingB then return playingA > playingB end
+            elseif state.Sort == "Lowest Ping" then
+                if pingA ~= pingB then return pingA < pingB end
+            elseif state.Sort == "Highest FPS" then
+                if fpsA ~= fpsB then return fpsA > fpsB end
+            else
+                if playingA ~= playingB then return playingA < playingB end
+            end
+            if pingA ~= pingB then return pingA < pingB end
+            return playingA < playingB
+        end)
+        return list
+    end
+
+    local function PickCandidate(list, mode)
+        local candidates = {}
+        for _, server in ipairs(list or {}) do
+            if ServerId(server) ~= "" and not IsCurrent(server) and not IsFull(server) then
+                table.insert(candidates, server)
+            end
+        end
+        if #candidates == 0 then return nil end
+        if mode == "Random" then
+            return candidates[math.random(1, #candidates)]
+        end
+        table.sort(candidates, function(a, b)
+            if mode == "Lowest Ping" then
+                return (ServerPing(a) or 999999) < (ServerPing(b) or 999999)
+            elseif mode == "Most Players" then
+                return ServerPlaying(a) > ServerPlaying(b)
+            end
+            return ServerPlaying(a) < ServerPlaying(b)
+        end)
+        return candidates[1]
+    end
+
+    local function FetchAndJoin(mode)
+        if state.Joining then return end
+        if mode == "Random" and #state.Servers > 0 then
+            local picked = PickCandidate(FilteredServers(), mode)
+            if picked then
+                JoinServer(picked)
+                return
+            end
+        end
+        state.Joining = true
+        Library:Notify({
+            Title = "Server",
+            Content = "Mencari server " .. string.lower(mode) .. "...",
+            Type = "Info",
+        })
+        task.spawn(function()
+            local sortOrder = mode == "Most Players" and "Desc" or "Asc"
+            local data, err = FetchServersRaw(sortOrder, nil, true)
+            state.Joining = false
+            if not data then
+                Library:Notify({ Title = "Server", Content = ErrorText(err), Type = "Error" })
+                return
+            end
+            local picked = PickCandidate(data.data, mode)
+            if not picked then
+                Library:Notify({
+                    Title = "Server",
+                    Content = "Tidak ada public server yang bisa di-join saat ini.",
+                    Type = "Warning",
+                })
+                return
+            end
+            JoinServer(picked)
+        end)
+    end
+
+    quickSection:CreateButtonRow({
+        Name = "Server Sort Shortcuts",
+        Buttons = {
+            { Name = "Refresh", Primary = true, Callback = function() RefreshServers(true) end },
+            { Name = "Fewest", Callback = function() SetSortAndRefresh("Fewest Players") end },
+            { Name = "Most", Callback = function() SetSortAndRefresh("Most Players") end },
+        },
+    })
+    quickSection:CreateButton({
+        Name = "Join Fewest Server",
+        Description = "Masuk server public paling sepi",
+        Callback = function() FetchAndJoin("Fewest Players") end,
+    })
+    quickSection:CreateButton({
+        Name = "Join Lowest Ping",
+        Description = "Ping terendah dari server tersepi",
+        Callback = function() FetchAndJoin("Lowest Ping") end,
+    })
+    quickSection:CreateButton({
+        Name = "Join Random Server",
+        Description = "Pilih acak dari list server",
+        Callback = function() FetchAndJoin("Random") end,
+    })
+    quickSection:CreateToggle({
+        Name = "Confirm Before Join",
+        Default = state.ConfirmJoin,
+        Flag = "__serverConfirmJoin",
+        Callback = function(value) state.ConfirmJoin = value == true end,
+    })
+
+    local function StartAutoRefresh()
+        state.AutoToken = state.AutoToken + 1
+        if not state.AutoRefresh then return end
+        local token = state.AutoToken
+        task.spawn(function()
+            while state.AutoRefresh and token == state.AutoToken
+                and serverGui and serverGui.Parent and Window._serverTab == Tab do
+                task.wait(state.RefreshInterval)
+                if state.AutoRefresh and token == state.AutoToken
+                    and serverGui and serverGui.Parent and Window._serverTab == Tab then
+                    RefreshServers(false, true)
+                end
+            end
+        end)
+    end
+
+    quickSection:CreateToggle({
+        Name = "Auto Refresh",
+        Description = "Refresh list tiap " .. tostring(state.RefreshInterval) .. " detik",
+        Default = state.AutoRefresh,
+        Flag = "__serverAutoRefresh",
+        Callback = function(value)
+            state.AutoRefresh = value == true
+            StartAutoRefresh()
+        end,
+    })
+
+    local listSection = Tab:CreateSection({ Name = "Public Servers", Column = "Full" })
+    local statusPara = listSection:CreateParagraph({
+        Title = "Server List",
+        Content = "Belum dimuat. Klik Refresh untuk ambil public server game ini.",
+        Height = 52,
+    })
+    local function PreviousServerPage()
+        if state.Page <= 1 then
+            Library:Notify({ Title = "Server", Content = "Ini sudah halaman pertama.", Type = "Info" })
+            return
+        end
+        local cursor = table.remove(state.CursorStack)
+        if cursor == false then cursor = nil end
+        RefreshServers(false, false, cursor, state.Page - 1)
+    end
+
+    local function NextServerPage()
+        if not state.NextCursor or state.NextCursor == "" then
+            Library:Notify({ Title = "Server", Content = "Tidak ada halaman server berikutnya.", Type = "Info" })
+            return
+        end
+        table.insert(state.CursorStack, state.CurrentCursor or false)
+        RefreshServers(false, false, state.NextCursor, state.Page + 1)
+    end
+
+    listSection:CreateButtonRow({
+        Name = "Server Pagination",
+        Buttons = {
+            { Name = "Previous Page", Callback = PreviousServerPage },
+            { Name = "Next Page", Primary = true, Callback = NextServerPage },
+        },
+    })
+
+    local function ClearRows()
+        for _, row in ipairs(state.Rows) do
+            pcall(function() row:Destroy() end)
+        end
+        state.Rows = {}
+    end
+
+    local function AddRowLabel(text)
+        local row = listSection:CreateLabel({ Text = text })
+        table.insert(state.Rows, row)
+        return row
+    end
+
+    JoinServer = function(server)
+        local id = ServerId(server)
+        if id == "" then
+            Library:Notify({ Title = "Server", Content = "Job ID server tidak valid.", Type = "Error" })
+            return false
+        end
+        if id == game.JobId then
+            Library:Notify({ Title = "Server", Content = "Kamu sudah ada di server ini.", Type = "Info" })
+            return false
+        end
+        if IsFull(server) then
+            Library:Notify({ Title = "Server", Content = "Server ini sudah full.", Type = "Warning" })
+            return false
+        end
+        local function DoJoin()
+            Library:Notify({
+                Title = "Server",
+                Content = "Joining server " .. ShortId(id) .. " (" .. tostring(ServerPlaying(server))
+                    .. "/" .. tostring(ServerMax(server)) .. " players)...",
+                Type = "Info",
+            })
+            local ok, err = pcall(function()
+                TeleportService:TeleportToPlaceInstance(state.PlaceId, id, LocalPlayer)
+            end)
+            if not ok then
+                Library:Notify({
+                    Title = "Server",
+                    Content = "Gagal join server: " .. tostring(err),
+                    Type = "Error",
+                })
+            end
+            return ok
+        end
+        if state.ConfirmJoin then
+            Library:Dialog({
+                Title = "Join Server",
+                Content = "Join server " .. ShortId(id) .. "?\n"
+                    .. tostring(ServerPlaying(server)) .. "/" .. tostring(ServerMax(server))
+                    .. " players  •  " .. FormatPing(server) .. "  •  FPS " .. FormatFps(server),
+                ConfirmText = "Join",
+                Callback = function(confirmed)
+                    if confirmed then DoJoin() end
+                end,
+            })
+            return true
+        end
+        return DoJoin()
+    end
+
+    RenderServers = function()
+        if state.Loading then return end
+        ClearRows()
+        local filtered = FilteredServers()
+        local shown = math.min(#filtered, state.DisplayLimit)
+        local updated = state.LastUpdated and os.date("%H:%M:%S", state.LastUpdated) or "-"
+        statusPara:SetContent(
+            "Page " .. tostring(state.Page)
+            .. "  •  Showing " .. tostring(shown) .. " of " .. tostring(#filtered)
+            .. " server  •  " .. state.Sort
+            .. "  •  Updated " .. updated
+            .. (state.NextCursor and "  •  Next page tersedia" or "")
+        )
+        if #filtered == 0 then
+            AddRowLabel("Tidak ada server yang cocok. Coba Refresh atau longgarkan filter.")
+            Tab:_QueueLayout(0.2)
+            return
+        end
+        for index = 1, shown do
+            local server = filtered[index]
+            local id = ServerId(server)
+            local tag = IsCurrent(server) and "CURRENT SERVER"
+                or IsFull(server) and "FULL"
+                or "Klik untuk join"
+            local row = listSection:CreateButton({
+                Name = "#" .. tostring(index)
+                    .. "  •  " .. tostring(ServerPlaying(server)) .. "/" .. tostring(ServerMax(server))
+                    .. " Players  •  " .. FormatPing(server),
+                Description = "FPS " .. FormatFps(server)
+                    .. "  •  Job " .. ShortId(id)
+                    .. "  •  " .. tag,
+                Callback = function() JoinServer(server) end,
+            })
+            table.insert(state.Rows, row)
+        end
+        Tab:_QueueLayout(0.2)
+    end
+
+    RefreshServers = function(resetPage, silentError, cursorOverride, pageOverride)
+        local cursor = cursorOverride
+        local page = pageOverride or state.Page
+        if resetPage then
+            state.CursorStack = {}
+            cursor = nil
+            page = 1
+        elseif cursorOverride == nil and pageOverride == nil then
+            cursor = state.CurrentCursor
+            page = state.Page
+        end
+
+        state.Loading = true
+        state.RequestId = state.RequestId + 1
+        local requestId = state.RequestId
+        ClearRows()
+        AddRowLabel("Loading public servers...")
+        statusPara:SetContent("Loading public servers untuk Place ID " .. tostring(state.PlaceId) .. "...")
+        UpdateCurrentInfo()
+        Tab:_QueueLayout(0.2)
+
+        task.spawn(function()
+            local sortOrder = state.Sort == "Most Players" and "Desc" or "Asc"
+            local data, err = FetchServersRaw(sortOrder, cursor, state.HideFull)
+            if requestId ~= state.RequestId then return end
+            state.Loading = false
+            if not data then
+                ClearRows()
+                AddRowLabel("Gagal load server. Klik Refresh untuk coba lagi.")
+                statusPara:SetContent(ErrorText(err))
+                if not silentError then
+                    Library:Notify({ Title = "Server", Content = ErrorText(err), Type = "Error" })
+                end
+                Tab:_QueueLayout(0.2)
+                return
+            end
+            state.Servers = data.data or {}
+            state.CurrentCursor = cursor
+            state.NextCursor = data.nextPageCursor
+            state.PreviousCursor = data.previousPageCursor
+            state.Page = page
+            state.LastUpdated = os.time()
+            UpdateCurrentInfo()
+            RenderServers()
+        end)
+    end
+
+    function Tab:RefreshServers()
+        RefreshServers(true)
+    end
+    function Tab:JoinServer(server)
+        return JoinServer(server)
+    end
+    function Tab:GetServers()
+        return state.Servers
+    end
+    function Tab:NextServerPage()
+        NextServerPage()
+    end
+    function Tab:PreviousServerPage()
+        PreviousServerPage()
+    end
+    function Tab:JoinFewestServer()
+        FetchAndJoin("Fewest Players")
+    end
+    function Tab:JoinLowestPingServer()
+        FetchAndJoin("Lowest Ping")
+    end
+    function Tab:JoinRandomServer()
+        FetchAndJoin("Random")
+    end
+    Tab.ServerState = state
+
+    UpdateCurrentInfo()
+    task.spawn(function()
+        while serverGui and serverGui.Parent and Window._serverTab == Tab do
+            task.wait(5)
+            if serverGui and serverGui.Parent and Window._serverTab == Tab then
+                UpdateCurrentInfo()
+            end
+        end
+    end)
+    if state.AutoRefresh then StartAutoRefresh() end
+    if options.AutoLoad ~= false then
+        task.defer(function() RefreshServers(true) end)
+    end
+    return Tab
+end
+
+
+-- ============================================================
+-- Built-in main pages: Dashboard, Playground, Community
+-- ============================================================
+local CreateDashboardTab, CreatePlaygroundTab, CreateCommunityTab, CreateMainPages
+
+local function PageOptions(options)
+    return type(options) == "table" and options or {}
+end
+
+local function PageText(value, fallback)
+    if value == nil or value == "" then return fallback end
+    return tostring(value)
+end
+
+local function PageArray(value, fallback)
+    if type(value) == "table" and #value > 0 then return value end
+    return fallback
+end
+
+local function CopyPageText(text, label)
+    if setclipboard then
+        pcall(setclipboard, tostring(text))
+        Library:Notify({
+            Title = "Copied",
+            Content = tostring(label or "Text") .. " copied to clipboard.",
+            Type = "Success",
+        })
+        return true
+    end
+    Library:Notify({
+        Title = "Clipboard",
+        Content = "Clipboard tidak tersedia di executor ini.",
+        Type = "Error",
+    })
+    return false
+end
+
+local function NavigateToPage(Window, name)
+    local tab = Window:GetTab(name)
+    if not tab then
+        if name == "Dashboard" then
+            tab = CreateDashboardTab(Window)
+        elseif name == "Playground" then
+            tab = CreatePlaygroundTab(Window)
+        elseif name == "Community" then
+            tab = CreateCommunityTab(Window)
+        elseif name == "Server" then
+            tab = CreateServerTab(Window)
+        elseif name == "Universal" then
+            tab = CreateUniversalTab(Window)
+        elseif name == "Settings" then
+            tab = CreateSettingsTab(Window)
+        end
+    end
+    if tab then
+        Window:SelectTabByName(tab)
+        return tab
+    end
+    Library:Notify({
+        Title = "Navigation",
+        Content = "Halaman " .. tostring(name) .. " belum dibuat.",
+        Type = "Warning",
+    })
+    return nil
+end
+
+CreateDashboardTab = function(Window, options)
+    options = PageOptions(options)
+    if Window._dashboardTab then return Window._dashboardTab end
+
+    local Tab = Window:CreateTab(options.Name or "Dashboard", options.Icon or "dashboard")
+    Window._dashboardTab = Tab
+
+    local displayName = PageText(options.DisplayName, LocalPlayer.DisplayName or LocalPlayer.Name)
+    local welcomeTitle = PageText(options.WelcomeTitle, "Selamat datang, " .. displayName)
+    local welcomeContent = PageText(options.WelcomeContent,
+        "LouisHub UI adalah library antarmuka premium untuk Roblox dengan glass material, "
+        .. "gradient animation, config profiles, server browser, dan component playground. "
+        .. "Mulai dari shortcut di bawah atau jelajahi fitur unggulan versi ini.")
+    local updateTitle = PageText(options.UpdateTitle, "Update Terbaru v" .. Library.Version)
+    local updateContent = PageText(options.UpdateContent,
+        "Dashboard, Playground, dan Community sekarang jadi halaman utama yang saling terhubung. "
+        .. "Playground punya katalog komponen, pencarian, live preview, inspector, event log, dan copy code.")
+    local changelog = PageArray(options.Changelog, {
+        {
+            Version = "v3.5.0",
+            Title = "Main Pages",
+            Summary = "Dashboard, Playground, dan Community",
+            Content = "Dashboard informatif, Playground interaktif dengan katalog dan copy code, "
+                .. "serta Community untuk pengumuman, kontributor, panduan, FAQ, dan tautan sosial.",
+        },
+        {
+            Version = "v3.4.0",
+            Title = "Server Browser",
+            Summary = "Public server list dan quick join",
+            Content = "Tab Server untuk melihat public server game saat ini, sort fewest/most/ping/FPS, "
+                .. "pagination, filter, quick join, dan klik row untuk join.",
+        },
+        {
+            Version = "v3.3.0",
+            Title = "Polish dan Stabilitas",
+            Summary = "Layout, config, search, dan gradient",
+            Content = "Perbaikan dropdown, config, search, layout responsif, gradient, dan komponen interaktif.",
+        },
+    })
+    local features = PageArray(options.Features, {
+        { Name = "Component Playground", Description = "Coba komponen, ubah properti, lalu salin kodenya", Target = "Playground" },
+        { Name = "Server Browser", Description = "Cari server sepi, ramai, atau ping rendah", Target = "Server" },
+        { Name = "Config Profiles", Description = "Save, load, export, import, dan autoload config", Target = "Settings" },
+        { Name = "Community Hub", Description = "Pengumuman, kontributor, panduan, dan FAQ", Target = "Community" },
+        { Name = "Universal Utilities", Description = "Movement, camera, graphics, dan utility tools", Target = "Universal" },
+    })
+    local shortcuts = PageArray(options.Shortcuts, {
+        "Playground", "Community", "Server", "Universal", "Settings",
+    })
+    local stats = PageArray(options.Stats, {
+        { Title = "VERSION", Value = Library.Version, Sub = "LouisHub UI" },
+        { Title = "THEMES", Value = tostring(#Library:GetThemes()), Sub = "built-in themes" },
+        { Title = "PAGES", Value = "3", Sub = "dashboard suite" },
+        { Title = "STATUS", Value = "Stable", Sub = Library.Settings.Material .. " material" },
+    })
+
+    local hero = Tab:CreateSection({ Name = "Overview", Column = "Full" })
+    hero:CreateParagraph({
+        Title = welcomeTitle,
+        Content = welcomeContent,
+        Height = 76,
+    })
+    hero:CreateStatTiles({ Name = "Library Statistics", Tiles = stats, Height = 82 })
+
+    local updateSection = Tab:CreateSection({ Name = "Latest Update", Column = "Left" })
+    updateSection:CreateParagraph({
+        Title = updateTitle,
+        Content = updateContent,
+        Height = 88,
+    })
+    updateSection:CreateProgressBar({
+        Name = "Release Readiness",
+        Default = tonumber(options.ReleaseProgress) or 96,
+        Max = 100,
+    })
+    updateSection:CreateButtonRow({
+        Name = "Update Actions",
+        Buttons = {
+            { Name = "Open Playground", Primary = true, Callback = function() NavigateToPage(Window, "Playground") end },
+            { Name = "Community", Callback = function() NavigateToPage(Window, "Community") end },
+        },
+    })
+
+    local navigation = Tab:CreateSection({ Name = "Quick Navigation", Column = "Right" })
+    for _, shortcut in ipairs(shortcuts) do
+        local target = type(shortcut) == "table" and (shortcut.Target or shortcut.Name) or shortcut
+        local label = type(shortcut) == "table" and (shortcut.Name or target) or shortcut
+        local description = type(shortcut) == "table" and shortcut.Description or ("Buka halaman " .. tostring(target))
+        navigation:CreateButton({
+            Name = tostring(label),
+            Description = tostring(description),
+            Callback = function() NavigateToPage(Window, tostring(target)) end,
+        })
+    end
+
+    local featureSection = Tab:CreateSection({ Name = "Featured Features", Column = "Left" })
+    for _, feature in ipairs(features) do
+        local item = type(feature) == "table" and feature or { Name = tostring(feature) }
+        featureSection:CreateButton({
+            Name = PageText(item.Name, "Feature"),
+            Description = PageText(item.Description, "Fitur unggulan LouisHub UI"),
+            Callback = function()
+                if item.Target then
+                    NavigateToPage(Window, tostring(item.Target))
+                else
+                    Library:Dialog({
+                        Title = PageText(item.Name, "Feature"),
+                        Content = PageText(item.Description, "Fitur unggulan LouisHub UI."),
+                    })
+                end
+            end,
+        })
+    end
+
+    local changelogSection = Tab:CreateSection({ Name = "Changelog", Column = "Right" })
+    for _, entry in ipairs(changelog) do
+        local item = type(entry) == "table" and entry or { Version = tostring(entry) }
+        local version = PageText(item.Version, "Update")
+        local title = PageText(item.Title, "Pembaruan")
+        local content = PageText(item.Content or item.Description, "Tidak ada detail changelog.")
+        changelogSection:CreateButton({
+            Name = version .. "  •  " .. title,
+            Description = PageText(item.Summary, content),
+            Callback = function()
+                Library:Dialog({
+                    Title = version .. " - " .. title,
+                    Content = content,
+                })
+            end,
+        })
+    end
+
+    local infoSection = Tab:CreateSection({ Name = "Library Information", Column = "Left" })
+    local infoPara = infoSection:CreateParagraph({
+        Title = "LouisHub UI v" .. Library.Version,
+        Content = "Loading library information...",
+        Height = 88,
+    })
+    local sessionSection = Tab:CreateSection({ Name = "Current Session", Column = "Right" })
+    local sessionPara = sessionSection:CreateParagraph({
+        Title = "Session",
+        Content = "Loading session information...",
+        Height = 88,
+    })
+
+    local function RefreshDashboard()
+        infoPara:SetContent(
+            "Version: " .. Library.Version
+            .. "\nTheme: " .. Library.CurrentThemeName
+            .. "  •  Material: " .. tostring(Library.Settings.Material)
+            .. "\nAnimation: " .. tostring(Library.Settings.AnimationStyle)
+            .. "  •  Gradient: " .. tostring(Library.Settings.GradientPalette)
+            .. "\nLanguage: " .. tostring(Library.Settings.Language)
+            .. "  •  Columns: " .. tostring(Window.Columns or Library.Settings.Columns)
+        )
+        local pingText = "-"
+        pcall(function()
+            pingText = tostring(math.floor(LocalPlayer:GetNetworkPing() * 1000 + 0.5))
+        end)
+        sessionPara:SetContent(
+            "Player: " .. tostring(LocalPlayer.DisplayName or LocalPlayer.Name)
+            .. " (@" .. tostring(LocalPlayer.Name) .. ")"
+            .. "\nPlayers: " .. tostring(#Players:GetPlayers()) .. "/" .. tostring(Players.MaxPlayers)
+            .. "  •  Ping: " .. pingText .. " ms"
+            .. "\nPlace ID: " .. tostring(game.PlaceId)
+            .. "\nJob ID: " .. tostring(game.JobId ~= "" and game.JobId or "Studio / private")
+        )
+    end
+
+    infoSection:CreateButtonRow({
+        Name = "Library Actions",
+        Buttons = {
+            { Name = "Copy Version", Callback = function() CopyPageText(Library.Version, "Version") end },
+            { Name = "Copy Example", Primary = true, Callback = function()
+                CopyPageText("Window:CreateMainPages()\nWindow:CreateServerTab()\nWindow:CreateUniversalTab()\nWindow:CreateSettingsTab()", "Example code")
+            end },
+            { Name = "Settings", Callback = function() NavigateToPage(Window, "Settings") end },
+        },
+    })
+    sessionSection:CreateButtonRow({
+        Name = "Session Actions",
+        Buttons = {
+            { Name = "Refresh", Primary = true, Callback = RefreshDashboard },
+            { Name = "Server", Callback = function() NavigateToPage(Window, "Server") end },
+            { Name = "Universal", Callback = function() NavigateToPage(Window, "Universal") end },
+        },
+    })
+
+    function Tab:RefreshDashboard()
+        RefreshDashboard()
+    end
+    RefreshDashboard()
+    return Tab
+end
+
+CreatePlaygroundTab = function(Window, options)
+    options = PageOptions(options)
+    if Window._playgroundTab then return Window._playgroundTab end
+
+    local Tab = Window:CreateTab(options.Name or "Playground", options.Icon or "playground")
+    Window._playgroundTab = Tab
+
+    local definitions = {
+        { Id = "Button", Name = "Button", Category = "Actions", PreviewName = "Launch Action", Description = "Trigger callback dari satu klik" },
+        { Id = "Toggle", Name = "Toggle", Category = "Controls", PreviewName = "Enable Feature", Description = "Switch boolean dengan animasi" },
+        { Id = "Slider", Name = "Slider", Category = "Controls", PreviewName = "Intensity", Description = "Nilai numerik dengan drag dan pill" },
+        { Id = "Dropdown", Name = "Dropdown", Category = "Controls", PreviewName = "Target Mode", Description = "Pilihan searchable dengan animasi" },
+        { Id = "Input", Name = "Input", Category = "Controls", PreviewName = "Profile Name", Description = "Text input dengan live callback" },
+        { Id = "Tabs", Name = "Tabs", Category = "Navigation", PreviewName = "Preview Tabs", Description = "Navigasi tab dan panel konten" },
+        { Id = "Notification", Name = "Notification", Category = "Feedback", PreviewName = "Send Notification", Description = "Toast success, info, warning, error" },
+        { Id = "ColorPicker", Name = "Color Picker", Category = "Design", PreviewName = "Accent Preview", Description = "Pilih warna aksen secara langsung" },
+        { Id = "Keybind", Name = "Keybind", Category = "Controls", PreviewName = "Preview Key", Description = "Bind keyboard toggle atau hold" },
+        { Id = "ProgressBar", Name = "Progress Bar", Category = "Feedback", PreviewName = "Render Progress", Description = "Progress animasi dengan persen" },
+        { Id = "StatTiles", Name = "Stat Tiles", Category = "Display", PreviewName = "Preview Stats", Description = "Kartu statistik ringkas" },
+    }
+    local definitionById = {}
+    local categories = { "All" }
+    local seenCategory = { All = true }
+    for _, definition in ipairs(definitions) do
+        definitionById[definition.Id] = definition
+        if not seenCategory[definition.Category] then
+            seenCategory[definition.Category] = true
+            table.insert(categories, definition.Category)
+        end
+    end
+
+    local state = {
+        Selected = definitionById[options.DefaultComponent] and options.DefaultComponent or "Toggle",
+        Category = "All",
+        Search = "",
+        PreviewName = "Enable Feature",
+        Disabled = false,
+        CatalogRows = {},
+        CatalogButtons = {},
+        PreviewGroups = {},
+        PreviewMain = {},
+        Definitions = definitions,
+    }
+    Window._playgroundState = state
+    Tab.PlaygroundState = state
+
+    local SelectComponent, RebuildCatalog, RefreshCode
+    local selectedInfo, codePara, eventPara, catalogStatus, heroStats
+    local nameInput, disabledToggle
+
+    local function EscapeCodeText(text)
+        return tostring(text or ""):gsub("\\", "\\\\"):gsub('"', '\\"')
+    end
+
+    local function LogEvent(text)
+        if eventPara then
+            eventPara:SetContent(os.date("%H:%M:%S") .. "  •  " .. tostring(text))
+        end
+    end
+
+    local function CodeFor(definition)
+        local name = EscapeCodeText(state.PreviewName ~= "" and state.PreviewName or definition.PreviewName)
+        if definition.Id == "Button" then
+            return 'Section:CreateButton({\n    Name = "' .. name .. '",\n    Description = "Klik untuk menjalankan aksi",\n    Callback = function()\n        print("Button clicked")\n    end,\n})'
+        elseif definition.Id == "Toggle" then
+            return 'Section:CreateToggle({\n    Name = "' .. name .. '",\n    Default = true,\n    Flag = "FeatureEnabled",\n    Callback = function(value)\n        print("Enabled:", value)\n    end,\n})'
+        elseif definition.Id == "Slider" then
+            return 'Section:CreateSlider({\n    Name = "' .. name .. '",\n    Min = 0, Max = 100,\n    Default = 65, Increment = 1,\n    Suffix = "%", Flag = "Intensity",\n    Callback = function(value)\n        print("Intensity:", value)\n    end,\n})'
+        elseif definition.Id == "Dropdown" then
+            return 'Section:CreateDropdown({\n    Name = "' .. name .. '",\n    Options = { "Balanced", "Performance", "Quality" },\n    Default = "Balanced",\n    Flag = "TargetMode",\n    Callback = function(value)\n        print("Mode:", value)\n    end,\n})'
+        elseif definition.Id == "Input" then
+            return 'Section:CreateInput({\n    Name = "' .. name .. '",\n    Placeholder = "Type here...",\n    Live = true,\n    Flag = "ProfileName",\n    Callback = function(value)\n        print("Input:", value)\n    end,\n})'
+        elseif definition.Id == "Tabs" then
+            return 'local MainGroup = Window:TabGroup("Main")\nlocal Home = MainGroup:Tab("Home", "home")\nlocal Settings = MainGroup:Tab("Settings", "settings")\n\nWindow:SelectTabByName("Home")'
+        elseif definition.Id == "Notification" then
+            return 'Library:Notify({\n    Title = "LouisHub UI",\n    Content = "Notification berhasil dikirim.",\n    Type = "Success",\n    Duration = 4,\n})'
+        elseif definition.Id == "ColorPicker" then
+            return 'Section:CreateColorPicker({\n    Name = "' .. name .. '",\n    Default = Color3.fromRGB(10, 132, 255),\n    Flag = "AccentColor",\n    Callback = function(color)\n        print("Color:", color)\n    end,\n})'
+        elseif definition.Id == "Keybind" then
+            return 'Section:CreateKeybind({\n    Name = "' .. name .. '",\n    Default = Enum.KeyCode.E,\n    Mode = "Toggle",\n    Flag = "PreviewKey",\n    Callback = function(active)\n        print("Key active:", active)\n    end,\n})'
+        elseif definition.Id == "ProgressBar" then
+            return 'local Progress = Section:CreateProgressBar({\n    Name = "' .. name .. '",\n    Default = 42,\n    Max = 100,\n})\n\nProgress:Set(85)'
+        end
+        return 'Section:CreateStatTiles({\n    Tiles = {\n        { Title = "VERSION", Value = Library.Version, Sub = "LouisHub UI" },\n        { Title = "THEMES", Value = tostring(#Library:GetThemes()), Sub = "built-in" },\n        { Title = "STATUS", Value = "Stable", Sub = "ready" },\n    },\n})'
+    end
+
+    RefreshCode = function()
+        local definition = definitionById[state.Selected]
+        if definition and codePara then
+            codePara:SetTitle(definition.Name .. " Example")
+            codePara:SetContent(CodeFor(definition))
+        end
+    end
+
+    local hero = Tab:CreateSection({ Name = "Component Lab", Column = "Full" })
+    hero:CreateParagraph({
+        Title = "Component Playground",
+        Content = "Pilih komponen dari katalog, coba live preview-nya, ubah properti lewat inspector, "
+            .. "lihat event log, lalu salin contoh kode yang siap dipakai.",
+        Height = 68,
+    })
+    heroStats = hero:CreateStatTiles({
+        Name = "Playground Statistics",
+        Tiles = {
+            { Title = "COMPONENTS", Value = tostring(#definitions), Sub = "interactive demos" },
+            { Title = "CATEGORIES", Value = tostring(#categories - 1), Sub = "component groups" },
+            { Title = "SELECTED", Value = "Toggle", Sub = "live preview" },
+            { Title = "THEME", Value = Library.CurrentThemeName, Sub = "current style" },
+        },
+        Height = 82,
+    })
+
+    local explorer = Tab:CreateSection({ Name = "Component Explorer", Column = "Left" })
+    explorer:CreateInput({
+        Name = "Search Components",
+        Placeholder = "Button, slider, tab...",
+        Live = true,
+        Flag = "__playgroundSearch",
+        Callback = function(value)
+            state.Search = string.lower(tostring(value or ""))
+            if RebuildCatalog then RebuildCatalog() end
+        end,
+    })
+    explorer:CreateDropdown({
+        Name = "Category",
+        Options = categories,
+        Default = "All",
+        Flag = "__playgroundCategory",
+        Callback = function(value)
+            state.Category = value
+            if RebuildCatalog then RebuildCatalog() end
+        end,
+    })
+    catalogStatus = explorer:CreateLabel({ Text = "Loading component catalog..." })
+
+    local preview = Tab:CreateSection({ Name = "Live Preview", Column = "Right" })
+    selectedInfo = preview:CreateParagraph({
+        Title = "Toggle",
+        Content = "Switch boolean dengan animasi.",
+        Height = 62,
+    })
+
+    local function RegisterPreview(id, controllers, mainController)
+        state.PreviewGroups[id] = controllers
+        state.PreviewMain[id] = mainController or controllers[1]
+    end
+
+    local previewButton = preview:CreateButton({
+        Name = "Launch Action",
+        Description = "Klik untuk trigger callback",
+        Callback = function()
+            LogEvent("Button clicked")
+            Library:Notify({ Title = "Playground", Content = "Button callback berjalan.", Type = "Success" })
+        end,
+    })
+    RegisterPreview("Button", { previewButton }, previewButton)
+
+    local previewToggle = preview:CreateToggle({
+        Name = "Enable Feature",
+        Description = "Toggle live preview",
+        Default = true,
+        Flag = "__playgroundToggle",
+        Callback = function(value) LogEvent("Toggle changed: " .. tostring(value)) end,
+    })
+    RegisterPreview("Toggle", { previewToggle }, previewToggle)
+
+    local previewSlider = preview:CreateSlider({
+        Name = "Intensity",
+        Min = 0, Max = 100, Default = 65, Increment = 1, Suffix = "%",
+        Flag = "__playgroundSlider",
+        Callback = function(value) LogEvent("Slider changed: " .. tostring(value) .. "%") end,
+    })
+    RegisterPreview("Slider", { previewSlider }, previewSlider)
+
+    local previewDropdown = preview:CreateDropdown({
+        Name = "Target Mode",
+        Options = { "Balanced", "Performance", "Quality", "Custom" },
+        Default = "Balanced",
+        Flag = "__playgroundDropdown",
+        Callback = function(value) LogEvent("Dropdown selected: " .. tostring(value)) end,
+    })
+    RegisterPreview("Dropdown", { previewDropdown }, previewDropdown)
+
+    local previewInput = preview:CreateInput({
+        Name = "Profile Name",
+        Placeholder = "Ketik nama profil...",
+        Live = true,
+        Flag = "__playgroundInput",
+        Callback = function(value) LogEvent("Input: " .. tostring(value)) end,
+    })
+    RegisterPreview("Input", { previewInput }, previewInput)
+
+    local tabPara = preview:CreateParagraph({
+        Title = "Overview",
+        Content = "Panel Overview aktif. Klik tab lain untuk mengganti konten preview.",
+        Height = 68,
+    })
+    local tabRow = preview:CreateButtonRow({
+        Name = "Preview Tabs",
+        Buttons = {
+            { Name = "Overview", Primary = true, Callback = function()
+                tabPara:SetTitle("Overview")
+                tabPara:SetContent("Panel Overview aktif. Ini contoh navigasi tab di dalam halaman.")
+                LogEvent("Preview tab: Overview")
+            end },
+            { Name = "Controls", Callback = function()
+                tabPara:SetTitle("Controls")
+                tabPara:SetContent("Panel Controls aktif. Di aplikasi nyata, panel ini berisi toggle, slider, dan dropdown.")
+                LogEvent("Preview tab: Controls")
+            end },
+            { Name = "Settings", Callback = function()
+                tabPara:SetTitle("Settings")
+                tabPara:SetContent("Panel Settings aktif. Gunakan Window:SelectTabByName untuk pindah tab utama.")
+                LogEvent("Preview tab: Settings")
+            end },
+        },
+    })
+    RegisterPreview("Tabs", { tabPara, tabRow }, tabPara)
+
+    local notificationType = preview:CreateDropdown({
+        Name = "Notification Type",
+        Options = { "Success", "Info", "Warning", "Error" },
+        Default = "Success",
+        Flag = "__playgroundNotificationType",
+        Callback = function(value) LogEvent("Notification type: " .. tostring(value)) end,
+    })
+    local notificationButton = preview:CreateButton({
+        Name = "Send Notification",
+        Description = "Kirim toast sesuai tipe terpilih",
+        Callback = function()
+            local kind = notificationType:GetValue() or "Success"
+            Library:Notify({
+                Title = "Playground",
+                Content = "Contoh notification " .. tostring(kind) .. ".",
+                Type = kind,
+                Duration = 4,
+            })
+            LogEvent("Notification sent: " .. tostring(kind))
+        end,
+    })
+    RegisterPreview("Notification", { notificationType, notificationButton }, notificationButton)
+
+    local previewColor = preview:CreateColorPicker({
+        Name = "Accent Preview",
+        Default = EffectiveTheme().Accent,
+        Flag = "__playgroundColor",
+        Callback = function(color)
+            LogEvent(string.format("Color: RGB %d, %d, %d",
+                math.floor(color.R * 255 + 0.5),
+                math.floor(color.G * 255 + 0.5),
+                math.floor(color.B * 255 + 0.5)))
+        end,
+    })
+    RegisterPreview("ColorPicker", { previewColor }, previewColor)
+
+    local previewKeybind = preview:CreateKeybind({
+        Name = "Preview Key",
+        Default = Enum.KeyCode.E,
+        Mode = "Toggle",
+        Flag = "__playgroundKeybind",
+        Callback = function(active) LogEvent("Keybind active: " .. tostring(active)) end,
+    })
+    RegisterPreview("Keybind", { previewKeybind }, previewKeybind)
+
+    local previewProgress = preview:CreateProgressBar({
+        Name = "Render Progress",
+        Default = 42,
+        Max = 100,
+    })
+    local progressSlider = preview:CreateSlider({
+        Name = "Progress Value",
+        Min = 0, Max = 100, Default = 42, Increment = 1, Suffix = "%",
+        Flag = "__playgroundProgress",
+        Callback = function(value)
+            previewProgress:Set(value, true, true)
+            LogEvent("Progress: " .. tostring(value) .. "%")
+        end,
+    })
+    RegisterPreview("ProgressBar", { previewProgress, progressSlider }, previewProgress)
+
+    local previewStats = preview:CreateStatTiles({
+        Name = "Preview Stats",
+        Tiles = {
+            { Title = "VERSION", Value = Library.Version, Sub = "LouisHub UI" },
+            { Title = "THEMES", Value = tostring(#Library:GetThemes()), Sub = "built-in" },
+            { Title = "STATUS", Value = "Stable", Sub = "ready" },
+        },
+        Height = 82,
+    })
+    RegisterPreview("StatTiles", { previewStats }, previewStats)
+
+    eventPara = preview:CreateParagraph({
+        Title = "Event Log",
+        Content = "Interaksi preview akan muncul di sini.",
+        Height = 58,
+    })
+
+    local inspector = Tab:CreateSection({ Name = "Inspector", Column = "Left" })
+    nameInput = inspector:CreateInput({
+        Name = "Component Name",
+        Default = state.PreviewName,
+        Placeholder = "Nama komponen...",
+        Live = true,
+        Flag = "__playgroundName",
+        Callback = function(value)
+            state.PreviewName = tostring(value or "")
+            local main = state.PreviewMain[state.Selected]
+            if main and state.PreviewName ~= "" then
+                main:SetName(state.PreviewName)
+            end
+            RefreshCode()
+        end,
+    })
+    disabledToggle = inspector:CreateToggle({
+        Name = "Disabled State",
+        Description = "Nonaktifkan preview terpilih",
+        Default = false,
+        Flag = "__playgroundDisabled",
+        Callback = function(value)
+            state.Disabled = value == true
+            for _, controller in ipairs(state.PreviewGroups[state.Selected] or {}) do
+                controller:SetDisabled(state.Disabled)
+            end
+            LogEvent("Disabled state: " .. tostring(state.Disabled))
+        end,
+    })
+    inspector:CreateToggle({
+        Name = "Compact Mode",
+        Description = "Ubah kepadatan seluruh UI",
+        Default = Library.Settings.Compact,
+        Flag = "__playgroundCompact",
+        Callback = function(value)
+            Window:SetCompactMode(value)
+            LogEvent("Compact mode: " .. tostring(value))
+        end,
+    })
+    inspector:CreateDropdown({
+        Name = "Preview Theme",
+        Options = Library:GetThemes(),
+        Default = Library.CurrentThemeName,
+        Flag = "__playgroundTheme",
+        Callback = function(value)
+            Library:SetTheme(value)
+            heroStats:SetTile(4, value)
+            LogEvent("Theme: " .. tostring(value))
+        end,
+    })
+    inspector:CreateDropdown({
+        Name = "Animation Style",
+        Options = Library:GetAnimationStyles(),
+        Default = Library.Settings.AnimationStyle,
+        Flag = "__playgroundAnimation",
+        Callback = function(value)
+            Library:SetAnimationStyle(value)
+            LogEvent("Animation style: " .. tostring(value))
+        end,
+    })
+    inspector:CreateDropdown({
+        Name = "Gradient Palette",
+        Options = Library:GetGradientPalettes(),
+        Default = Library.Settings.GradientPalette,
+        Flag = "__playgroundGradient",
+        Callback = function(value)
+            Library:SetGradientPalette(value)
+            LogEvent("Gradient palette: " .. tostring(value))
+        end,
+    })
+    inspector:CreateColorPicker({
+        Name = "Custom Accent",
+        Default = Library.AccentOverride or EffectiveTheme().Accent,
+        Flag = "__playgroundAccent",
+        Callback = function(color)
+            Library:SetAccent("Custom", color)
+            LogEvent("Custom accent applied")
+        end,
+    })
+
+    local codeSection = Tab:CreateSection({ Name = "Example Code", Column = "Right" })
+    codePara = codeSection:CreateParagraph({
+        Title = "Toggle Example",
+        Content = "Loading code...",
+        Height = 176,
+    })
+
+    local function ResetPreview()
+        previewToggle:Set(true, true, true)
+        previewSlider:Set(65, true, true)
+        previewDropdown:Set("Balanced", true, true)
+        previewInput:Set("", true, true)
+        notificationType:Set("Success", true, true)
+        progressSlider:Set(42, true, true)
+        previewProgress:Set(42, true, true)
+        state.Disabled = false
+        if disabledToggle then disabledToggle:Set(false, true, true) end
+        for _, controllers in pairs(state.PreviewGroups) do
+            for _, controller in ipairs(controllers) do
+                controller:SetDisabled(false)
+            end
+        end
+        SelectComponent(state.Selected)
+        LogEvent("Preview reset")
+    end
+
+    codeSection:CreateButtonRow({
+        Name = "Code Actions",
+        Buttons = {
+            { Name = "Copy Code", Primary = true, Callback = function()
+                local definition = definitionById[state.Selected]
+                CopyPageText(CodeFor(definition), definition.Name .. " code")
+            end },
+            { Name = "Copy Setup", Callback = function()
+                local definition = definitionById[state.Selected]
+                CopyPageText(
+                    'local Library = loadstring(game:HttpGet("YOUR_RAW_URL"))()\n'
+                    .. 'local Window = Library:CreateWindow({ Name = "Louis Hub", Theme = "Mac Dark" })\n'
+                    .. 'Window:CreateMainPages()\n'
+                    .. 'local Tab = Window:CreateTab("Main", "home")\n'
+                    .. 'local Section = Tab:CreateSection("Controls")\n\n'
+                    .. CodeFor(definition),
+                    "Full setup code")
+            end },
+            { Name = "Reset", Callback = ResetPreview },
+        },
+    })
+    codeSection:CreateButtonRow({
+        Name = "Playground Navigation",
+        Buttons = {
+            { Name = "Dashboard", Callback = function() NavigateToPage(Window, "Dashboard") end },
+            { Name = "Community", Callback = function() NavigateToPage(Window, "Community") end },
+            { Name = "Settings", Callback = function() NavigateToPage(Window, "Settings") end },
+        },
+    })
+
+    SelectComponent = function(id)
+        local definition = definitionById[id]
+        if not definition then return nil end
+        state.Selected = id
+        state.PreviewName = definition.PreviewName
+        state.Disabled = false
+        if nameInput then nameInput:Set(definition.PreviewName, true, true) end
+        if disabledToggle then disabledToggle:Set(false, true, true) end
+        for groupId, controllers in pairs(state.PreviewGroups) do
+            for _, controller in ipairs(controllers) do
+                controller:SetDisabled(false)
+                controller:SetVisible(groupId == id)
+            end
+        end
+        local main = state.PreviewMain[id]
+        if main then main:SetName(definition.PreviewName) end
+        selectedInfo:SetTitle(definition.Name .. "  •  " .. definition.Category)
+        selectedInfo:SetContent(definition.Description .. ". Ubah nama, state, tema, animasi, gradient, atau aksen lewat Inspector.")
+        heroStats:SetTile(3, definition.Name)
+        for catalogId, button in pairs(state.CatalogButtons) do
+            local catalogDefinition = definitionById[catalogId]
+            button:SetName((catalogId == id and "● " or "") .. catalogDefinition.Name)
+        end
+        RefreshCode()
+        LogEvent("Selected component: " .. definition.Name)
+        Tab:_QueueLayout(0.2)
+        return definition
+    end
+
+    RebuildCatalog = function()
+        for _, row in ipairs(state.CatalogRows) do
+            pcall(function() row:Destroy() end)
+        end
+        state.CatalogRows = {}
+        state.CatalogButtons = {}
+        local shown = 0
+        for _, definition in ipairs(definitions) do
+            local matchesCategory = state.Category == "All" or definition.Category == state.Category
+            local haystack = string.lower(definition.Name .. " " .. definition.Category .. " " .. definition.Description)
+            local matchesSearch = state.Search == "" or haystack:find(state.Search, 1, true) ~= nil
+            if matchesCategory and matchesSearch then
+                shown = shown + 1
+                local id = definition.Id
+                local row = explorer:CreateButton({
+                    Name = (id == state.Selected and "● " or "") .. definition.Name,
+                    Description = definition.Category .. "  •  " .. definition.Description,
+                    Callback = function() SelectComponent(id) end,
+                })
+                table.insert(state.CatalogRows, row)
+                state.CatalogButtons[id] = row
+            end
+        end
+        if shown == 0 then
+            local empty = explorer:CreateLabel({ Text = "Tidak ada komponen yang cocok." })
+            table.insert(state.CatalogRows, empty)
+        end
+        catalogStatus:SetText(tostring(shown) .. " of " .. tostring(#definitions) .. " components")
+        Tab:_QueueLayout(0.2)
+    end
+
+    function Tab:SelectComponent(id)
+        return SelectComponent(id)
+    end
+    function Tab:GetSelectedComponent()
+        return definitionById[state.Selected]
+    end
+    function Tab:CopyComponentCode()
+        local definition = definitionById[state.Selected]
+        return CopyPageText(CodeFor(definition), definition.Name .. " code")
+    end
+
+    RebuildCatalog()
+    SelectComponent(state.Selected)
+    return Tab
+end
+
+CreateCommunityTab = function(Window, options)
+    options = PageOptions(options)
+    if Window._communityTab then return Window._communityTab end
+
+    local Tab = Window:CreateTab(options.Name or "Community", options.Icon or "community")
+    Window._communityTab = Tab
+
+    local announcement = PageText(options.Announcement,
+        "Selamat datang di Community Hub. Di sini kamu bisa melihat pengumuman, berita terbaru, "
+        .. "kontributor, panduan penggunaan, FAQ, dan tautan resmi proyek.")
+    local news = PageArray(options.News, {
+        {
+            Title = "Main Pages Resmi Rilis",
+            Description = "Dashboard, Playground, dan Community sekarang terintegrasi",
+            Content = "LouisHub UI v" .. Library.Version .. " menghadirkan tiga halaman utama: Dashboard untuk ringkasan, "
+                .. "Playground untuk mencoba komponen, dan Community untuk informasi proyek.",
+        },
+        {
+            Title = "Server Browser",
+            Description = "Cari public server tanpa keluar dari UI",
+            Content = "Tab Server bisa sort server berdasarkan jumlah player, ping, dan FPS, lalu join langsung dari list.",
+        },
+        {
+            Title = "Config Lebih Rapi",
+            Description = "Profile, export, import, dan autoload",
+            Content = "Config profile bisa disimpan, dimuat, diekspor, diimpor, dan dijadikan autoload dari Settings.",
+        },
+    })
+    local contributors = PageArray(options.Contributors, {
+        { Name = "Louis", Role = "Creator / Lead Developer", Content = "Desain sistem, arsitektur library, dan pengembangan fitur utama." },
+        { Name = "Community Testers", Role = "Quality Assurance", Content = "Menguji tema, layout responsif, config, dan kompatibilitas executor." },
+        { Name = "Design References", Role = "Inspiration", Content = "Terinspirasi dari pola UI modern seperti Luna, MacLib, Sirius, dan drawing menu." },
+    })
+    local guidelines = PageText(options.Guidelines,
+        "1. Gunakan library dengan bertanggung jawab.\n"
+        .. "2. Laporkan bug dengan versi library dan langkah reproduksi.\n"
+        .. "3. Jangan spam request fitur yang sama.\n"
+        .. "4. Hormati kontributor dan pengguna lain.\n"
+        .. "5. Bagikan contoh kode yang aman dan mudah dibaca.")
+    local faq = PageArray(options.FAQ, {
+        {
+            Question = "Bagaimana cara membuka Dashboard?",
+            Answer = "Panggil Window:CreateMainPages() setelah CreateWindow, atau Window:CreateDashboardTab() untuk Dashboard saja.",
+        },
+        {
+            Question = "Bagaimana cara mencoba komponen?",
+            Answer = "Buka Playground, cari komponen dari katalog, ubah properti lewat Inspector, lalu klik Copy Code.",
+        },
+        {
+            Question = "Kenapa list Server kosong?",
+            Answer = "Executor atau game mungkin memblokir HttpGet, server sedang rate limit, atau memang tidak ada public server yang cocok dengan filter.",
+        },
+        {
+            Question = "Bagaimana cara mengganti tema?",
+            Answer = "Buka Settings lalu pilih Theme, Material, Accent Color, Animation Style, dan Gradient Palette.",
+        },
+        {
+            Question = "Config saya tersimpan di mana?",
+            Answer = "Config disimpan di folder yang ditentukan lewat ConfigFolder saat CreateWindow, selama executor mendukung file system.",
+        },
+    })
+    local links = PageArray(options.Links, {
+        { Name = "Discord", Url = "https://discord.gg/your-community", Description = "Diskusi dan pengumuman" },
+        { Name = "YouTube", Url = "https://youtube.com/@your-channel", Description = "Video showcase dan tutorial" },
+        { Name = "GitHub", Url = "https://github.com/your-name/LouisHubUI", Description = "Source dan dokumentasi" },
+        { Name = "Website", Url = "https://your-website.example", Description = "Halaman proyek resmi" },
+    })
+    local projectName = PageText(options.ProjectName, "LouisHub UI")
+    local developerName = PageText(options.Developer, "Louis")
+    local projectInfo = PageText(options.ProjectInfo,
+        projectName .. " adalah single-file Roblox UI library dengan fokus pada tampilan premium, "
+        .. "komponen lengkap, config profile, server browser, dan pengalaman developer yang cepat.")
+
+    local hero = Tab:CreateSection({ Name = "Community Hub", Column = "Full" })
+    hero:CreateParagraph({
+        Title = PageText(options.AnnouncementTitle, "Pengumuman Komunitas"),
+        Content = announcement,
+        Height = 72,
+    })
+    hero:CreateStatTiles({
+        Name = "Community Statistics",
+        Tiles = {
+            { Title = "CONTRIBUTORS", Value = tostring(#contributors), Sub = "project team" },
+            { Title = "NEWS", Value = tostring(#news), Sub = "latest updates" },
+            { Title = "FAQ", Value = tostring(#faq), Sub = "common questions" },
+            { Title = "VERSION", Value = Library.Version, Sub = projectName },
+        },
+        Height = 82,
+    })
+
+    local newsSection = Tab:CreateSection({ Name = "News and Updates", Column = "Left" })
+    for _, entry in ipairs(news) do
+        local item = type(entry) == "table" and entry or { Title = tostring(entry) }
+        local title = PageText(item.Title or item.Name, "News")
+        local description = PageText(item.Description, "Informasi terbaru komunitas")
+        local content = PageText(item.Content, description)
+        newsSection:CreateButton({
+            Name = title,
+            Description = description,
+            Callback = function()
+                Library:Dialog({ Title = title, Content = content })
+            end,
+        })
+    end
+
+    local contributorSection = Tab:CreateSection({ Name = "Contributors", Column = "Right" })
+    for _, entry in ipairs(contributors) do
+        local item = type(entry) == "table" and entry or { Name = tostring(entry) }
+        local name = PageText(item.Name, "Contributor")
+        local role = PageText(item.Role, "Contributor")
+        local content = PageText(item.Content or item.Description, role)
+        contributorSection:CreateButton({
+            Name = name,
+            Description = role,
+            Callback = function()
+                Library:Dialog({ Title = name, Content = role .. "\n\n" .. content })
+            end,
+        })
+    end
+
+    local guideSection = Tab:CreateSection({ Name = "Community Guidelines", Column = "Left" })
+    guideSection:CreateParagraph({
+        Title = "Panduan Komunitas",
+        Content = guidelines,
+        Height = 116,
+    })
+    guideSection:CreateButtonRow({
+        Name = "Guideline Actions",
+        Buttons = {
+            { Name = "Copy Guidelines", Primary = true, Callback = function() CopyPageText(guidelines, "Guidelines") end },
+            { Name = "Open FAQ", Callback = function()
+                local first = faq[1]
+                if type(first) == "table" then
+                    Library:Dialog({
+                        Title = PageText(first.Question, "FAQ"),
+                        Content = PageText(first.Answer, "Tidak ada jawaban."),
+                    })
+                end
+            end },
+        },
+    })
+
+    local faqSection = Tab:CreateSection({ Name = "Frequently Asked Questions", Column = "Right" })
+    for _, entry in ipairs(faq) do
+        local item = type(entry) == "table" and entry or { Question = tostring(entry) }
+        local question = PageText(item.Question or item.Name, "Question")
+        local answer = PageText(item.Answer or item.Content, "Tidak ada jawaban.")
+        faqSection:CreateButton({
+            Name = question,
+            Callback = function()
+                Library:Dialog({ Title = question, Content = answer })
+            end,
+        })
+    end
+
+    local socialSection = Tab:CreateSection({ Name = "Social Links", Column = "Left" })
+    for _, entry in ipairs(links) do
+        local item = type(entry) == "table" and entry or { Name = tostring(entry) }
+        local name = PageText(item.Name, "Link")
+        local url = PageText(item.Url or item.URL or item.Link, "")
+        local description = PageText(item.Description, url)
+        socialSection:CreateButton({
+            Name = name,
+            Description = description,
+            Callback = function()
+                if url ~= "" then
+                    CopyPageText(url, name .. " link")
+                else
+                    Library:Notify({ Title = name, Content = "Link belum diatur.", Type = "Warning" })
+                end
+            end,
+        })
+    end
+
+    local projectSection = Tab:CreateSection({ Name = "Project and Developer", Column = "Right" })
+    projectSection:CreateParagraph({
+        Title = projectName .. " v" .. Library.Version,
+        Content = projectInfo .. "\n\nDeveloper: " .. developerName,
+        Height = 104,
+    })
+    projectSection:CreateButtonRow({
+        Name = "Project Actions",
+        Buttons = {
+            { Name = "Copy Info", Callback = function()
+                CopyPageText(projectName .. " v" .. Library.Version .. "\nDeveloper: " .. developerName .. "\n" .. projectInfo, "Project info")
+            end },
+            { Name = "Dashboard", Primary = true, Callback = function() NavigateToPage(Window, "Dashboard") end },
+            { Name = "Playground", Callback = function() NavigateToPage(Window, "Playground") end },
+        },
+    })
+
+    Tab.CommunityData = {
+        News = news,
+        Contributors = contributors,
+        FAQ = faq,
+        Links = links,
+        Guidelines = guidelines,
+    }
+    return Tab
+end
+
+CreateMainPages = function(Window, options)
+    options = PageOptions(options)
+    local existing = {
+        Dashboard = Window._dashboardTab,
+        Playground = Window._playgroundTab,
+        Community = Window._communityTab,
+    }
+    if existing.Dashboard and existing.Playground and existing.Community then
+        return existing
+    end
+    if options.CreateGroup ~= false then
+        Window:TabGroup(options.GroupName or "Main Pages")
+    end
+    return {
+        Dashboard = CreateDashboardTab(Window, options.Dashboard),
+        Playground = CreatePlaygroundTab(Window, options.Playground),
+        Community = CreateCommunityTab(Window, options.Community),
+    }
+end
+
 function Library._AttachWindowMethods(Window)
     Window.CreateSettingsTab = CreateSettingsTab
     Window.AddSettingsTab = CreateSettingsTab
     Window.CreateUniversalTab = CreateUniversalTab
     Window.AddUniversalTab = CreateUniversalTab
+    Window.CreateServerTab = CreateServerTab
+    Window.AddServerTab = CreateServerTab
+    Window.CreateDashboardTab = CreateDashboardTab
+    Window.AddDashboardTab = CreateDashboardTab
+    Window.CreatePlaygroundTab = CreatePlaygroundTab
+    Window.AddPlaygroundTab = CreatePlaygroundTab
+    Window.CreateCommunityTab = CreateCommunityTab
+    Window.AddCommunityTab = CreateCommunityTab
+    Window.CreateMainPages = CreateMainPages
+    Window.AddMainPages = CreateMainPages
 end
 
 function Library:Window(options)
@@ -6031,17 +8053,18 @@ function Library:Demo()
         Columns = 2,
         AnimationStyle = "Flow",
         GradientPalette = "Accent",
-        ConfigFolder = "NovaUI",
+        ConfigFolder = "LouisHubUI",
         AutoSave = true,
         ToggleKey = Enum.KeyCode.RightShift,
     })
 
-    local mainGroup = Window:TabGroup("Main")
+    Window:CreateMainPages()
+    local mainGroup = Window:TabGroup("Showcase")
     local home = mainGroup:Tab("Home", "home")
     local welcome = home:CreateSection({ Name = "Welcome", Column = "Full" })
     welcome:CreateParagraph({
         Title = "LouisHub UI v" .. Library.Version,
-        Content = "LouisHub UI: sintesis Luna, MacLib, drawing menu, uwuware, dan Sirius: sidebar + traffic lights, groupbox dua kolom, sub-option inline, SmartBar search, toast notification.",
+        Content = "LouisHub UI: Dashboard, Playground, dan Community terintegrasi dengan sidebar, groupbox dua kolom, sub-option inline, SmartBar search, server browser, dan toast notification.",
     })
     welcome:CreateStatTiles({
         Tiles = {
@@ -6105,11 +8128,12 @@ function Library:Demo()
     character:CreatePlayerDropdown({ Name = "Spectate Player" })
     character:CreateTeamDropdown({ Name = "Team" })
 
+    Window:CreateServerTab()
     Window:CreateUniversalTab()
     Window:CreateSettingsTab()
     Library:Notify({
         Title = "LouisHub UI Loaded",
-        Content = "Tekan RightShift untuk toggle window. Tema referensi ada di Settings.",
+        Content = "Tekan RightShift untuk toggle window. Mulai dari Dashboard, coba komponen di Playground, lalu cek Community.",
         Type = "Success",
         Duration = 4,
     })
